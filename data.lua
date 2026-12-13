@@ -1140,7 +1140,31 @@ function ForeverAlts:GetNumContainerSlots(bagID)
     return 0
 end
 
-function ForeverAlts:CollectInventory(existingInventory, forceScanBank)
+-- Temporary diagnostic branch only. Never allow tracing to interrupt collection.
+function ForeverAlts:InventoryTrace(kind, detail)
+    if not (ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.inventoryTrace) then return end
+    pcall(function()
+        local trace = ForeverAltsDB.inventoryTrace or {}
+        ForeverAltsDB.inventoryTrace = trace
+        trace[#trace + 1] = { time = time(), clock = GetTime and GetTime(), character = self.curPlayerKey,
+            kind = kind, detail = detail }
+        while #trace > 300 do table.remove(trace, 1) end
+    end)
+end
+
+local function InventoryCounts(inv)
+    local bags, bank, unique = 0, 0, 0
+    for _, item in pairs(inv or {}) do
+        if type(item) == "table" then
+            bags = bags + (tonumber(item.bag) or 0)
+            bank = bank + (tonumber(item.bank) or 0)
+            unique = unique + 1
+        end
+    end
+    return bags, bank, unique
+end
+
+function ForeverAlts:CollectInventory(existingInventory, forceScanBank, tracePath)
     local inventory = {}
     local isBankOpen = forceScanBank
     if isBankOpen == nil then
@@ -1151,27 +1175,34 @@ function ForeverAlts:CollectInventory(existingInventory, forceScanBank)
     local numBags = NUM_BAG_SLOTS or 4
     if self.IsRetail and self:IsRetail() then numBags = 5 end
 
-    pcall(function()
+    local bagSlots, bagOccupied, bankSlots, bankOccupied = 0, 0, 0, 0
+    local bagOK, bagError = pcall(function()
         for bag = 0, numBags do
             local numSlots = self:GetNumContainerSlots(bag)
+            self:InventoryTrace("container", "bag=" .. bag .. " slots=" .. tostring(numSlots))
+            bagSlots = bagSlots + numSlots
             for slot = 1, numSlots do
                 local itemID, count = self:GetContainerItemData(bag, slot)
                 if itemID and count and count > 0 then
+                    bagOccupied = bagOccupied + 1
                     newBag[itemID] = (newBag[itemID] or 0) + count
                 end
             end
         end
     end)
 
-    local newBank = nil
+    local newBank, bankOK, bankError = nil, nil, nil
     if isBankOpen then
         newBank = {}
-        pcall(function()
+        bankOK, bankError = pcall(function()
             -- Main bank container (-1)
             local mainSlots = self:GetNumContainerSlots(-1)
+            self:InventoryTrace("container", "bank=-1 slots=" .. tostring(mainSlots))
+            bankSlots = bankSlots + mainSlots
             for slot = 1, mainSlots do
                 local itemID, count = self:GetContainerItemData(-1, slot)
                 if itemID and count and count > 0 then
+                    bankOccupied = bankOccupied + 1
                     newBank[itemID] = (newBank[itemID] or 0) + count
                 end
             end
@@ -1180,19 +1211,25 @@ function ForeverAlts:CollectInventory(existingInventory, forceScanBank)
             local lastBankBag = (NUM_BAG_SLOTS or 4) + (NUM_BANKBAGSLOTS or 7)
             for bag = firstBankBag, lastBankBag do
                 local numSlots = self:GetNumContainerSlots(bag)
+                self:InventoryTrace("container", "bank=" .. bag .. " slots=" .. tostring(numSlots))
+                bankSlots = bankSlots + numSlots
                 for slot = 1, numSlots do
                     local itemID, count = self:GetContainerItemData(bag, slot)
                     if itemID and count and count > 0 then
+                        bankOccupied = bankOccupied + 1
                         newBank[itemID] = (newBank[itemID] or 0) + count
                     end
                 end
             end
             -- Reagent Bank (-3) if present
             local reagentSlots = self:GetNumContainerSlots(-3)
+            self:InventoryTrace("container", "bank=-3 slots=" .. tostring(reagentSlots))
+            bankSlots = bankSlots + reagentSlots
             if reagentSlots > 0 then
                 for slot = 1, reagentSlots do
                     local itemID, count = self:GetContainerItemData(-3, slot)
                     if itemID and count and count > 0 then
+                        bankOccupied = bankOccupied + 1
                         newBank[itemID] = (newBank[itemID] or 0) + count
                     end
                 end
@@ -1229,6 +1266,19 @@ function ForeverAlts:CollectInventory(existingInventory, forceScanBank)
         end
     end
 
+    if ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.inventoryTrace then
+        pcall(function()
+            local oldB, oldK, oldN = InventoryCounts(existingInventory)
+            local newB, newK, newN = InventoryCounts(inventory)
+            local target = tonumber(ForeverAltsDB.settings.inventoryTraceItem)
+            local oldItem, newItem = existingInventory and existingInventory[target], inventory[target]
+            self:InventoryTrace("scan", string.format("path=%s open=%s requestedBank=%s bagOK=%s err=%s slots=%d occupied=%d bankOK=%s err=%s slots=%d occupied=%d old=%d/%d/%d new=%d/%d/%d item=%s oldItem=%s/%s newItem=%s/%s",
+                tostring(tracePath or "character"), tostring(self.isBankOpen), tostring(isBankOpen),
+                tostring(bagOK), tostring(bagError), bagSlots, bagOccupied, tostring(bankOK), tostring(bankError), bankSlots, bankOccupied,
+                oldB, oldK, oldN, newB, newK, newN, tostring(target), tostring(oldItem and oldItem.bag), tostring(oldItem and oldItem.bank),
+                tostring(newItem and newItem.bag), tostring(newItem and newItem.bank)))
+        end)
+    end
     return inventory, isBankOpen
 end
 
@@ -1244,8 +1294,9 @@ function ForeverAlts:ScanCurrentInventory(scanBank)
     local char = ForeverAltsDB.characters[curKey]
     if not char then return end
 
-    local inv, wasBankScanned = self:CollectInventory(char.inventory, scanBank)
+    local inv, wasBankScanned = self:CollectInventory(char.inventory, scanBank, "scheduled/direct")
     char.inventory = inv
+    self:InventoryTrace("commit", "path=scheduled/direct bankScanned=" .. tostring(wasBankScanned))
     if wasBankScanned then
         char.bankScanned = true
         char.bankLastScan = time()
@@ -1277,6 +1328,7 @@ function ForeverAlts:GetItemInventorySummary(targetItem)
             local b = inv.bag or 0
             local k = inv.bank or 0
             local sum = b + k
+            self:InventoryTrace("lookup-character", "item=" .. tostring(itemID) .. " character=" .. tostring(c.key or c.fullName or c.name) .. " bag=" .. tostring(b) .. " bank=" .. tostring(k))
             if sum > 0 then
                 totalCount = totalCount + sum
                 table.insert(breakdown, {
@@ -1293,6 +1345,7 @@ function ForeverAlts:GetItemInventorySummary(targetItem)
         end
     end
 
+    self:InventoryTrace("lookup", "item=" .. tostring(itemID) .. " total=" .. tostring(totalCount) .. " characters=" .. tostring(#breakdown))
     return totalCount, breakdown, itemID
 end
 
@@ -1628,7 +1681,9 @@ function ForeverAlts:CollectCurrentCharacter(isLogout, force, reason)
         charData.knownRecipes = CollectCharacterField(self, charKey, "CollectKnownRecipes", charData.knownRecipes)
         charData.lockouts = CollectCharacterField(self, charKey, "CollectLockouts", charData.lockouts)
         charData.watchlistCounts = CollectCharacterField(self, charKey, "CollectWatchlistCounts", charData.watchlistCounts)
-        charData.inventory = CollectCharacterField(self, charKey, "CollectInventory", charData.inventory)
+        local previousInventory = charData.inventory
+        charData.inventory = CollectCharacterField(self, charKey, "CollectInventory", previousInventory)
+        self:InventoryTrace("commit", "path=character replaced=" .. tostring(charData.inventory ~= previousInventory))
         charData.dungeonQuests = CollectCharacterField(self, charKey, "CollectDungeonQuests", charData.dungeonQuests)
         charData.activeQuests = CollectCharacterField(self, charKey, "CollectActiveDungeonQuests", charData.activeQuests)
     end

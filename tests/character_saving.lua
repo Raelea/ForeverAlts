@@ -302,5 +302,92 @@ Test("a genuine exhausted pool clears saved rested XP during live gameplay", fun
     assert(f.char().restedXP == 0, "logout must not resurrect a depleted pool")
 end)
 
+local function TraceContains(f, kind, fragment)
+    for _, entry in ipairs(f.ForeverAltsDB.inventoryTrace or {}) do
+        if entry.kind == kind and entry.detail:find(fragment, 1, true) then return true end
+    end
+    return false
+end
+
+Test("inventory diagnostics capture bank callback after close", function()
+    local f = Fixture()
+    f.ForeverAltsDB.settings.inventoryTrace = true
+    f.timers = {}
+    f.event("BANKFRAME_OPENED")
+    f.event("BANKFRAME_CLOSED")
+    assert(#f.timers == 1)
+    f.timers[1]()
+    assert(TraceContains(f, "execute", "bank=true pendingBank=true open=false"))
+    assert(TraceContains(f, "scan", "path=scheduled/direct open=false requestedBank=true"))
+end)
+
+Test("inventory diagnostics reveal a callback spanning bank sessions", function()
+    local f = Fixture()
+    f.ForeverAltsDB.settings.inventoryTrace = true
+    f.timers = {}
+    f.event("BANKFRAME_OPENED")
+    f.event("BANKFRAME_CLOSED")
+    f.event("BANKFRAME_OPENED")
+    assert(#f.timers == 1)
+    f.timers[1]()
+    assert(TraceContains(f, "execute", "bank=true pendingBank=true open=true"))
+end)
+
+for _, failingBank in ipairs({ false, true }) do
+    Test("inventory diagnostics capture partial " .. (failingBank and "bank" or "bag") .. " scan", function()
+        local f = Fixture()
+        f.ForeverAltsDB.settings.inventoryTrace = true
+        f.ForeverAltsDB.settings.inventoryTraceItem = 123
+        f.addon.GetNumContainerSlots = function(_, bag) if bag == 0 or bag == -1 then return 2 end return 0 end
+        f.addon.GetContainerItemData = function(_, bag, slot)
+            if ((bag == -1) == failingBank) and slot == 2 then error("injected partial scan") end
+            return 123, 1
+        end
+        local inv = f.addon:CollectInventory({ [123] = { bag = 8, bank = 9 } }, true)
+        assert(inv[123].bag == (failingBank and 2 or 1))
+        assert(inv[123].bank == (failingBank and 1 or 2))
+        assert(TraceContains(f, "scan", failingBank and "bankOK=false" or "bagOK=false"))
+        assert(TraceContains(f, "scan", "injected partial scan"))
+        assert(TraceContains(f, "scan", "oldItem=8/9"))
+    end)
+end
+
+Test("inventory diagnostics capture pending update at logout and world leaving", function()
+    local f = Fixture()
+    f.ForeverAltsDB.settings.inventoryTrace = true
+    f.timers = {}
+    f.event("BAG_UPDATE_DELAYED")
+    f.event("PLAYER_LEAVING_WORLD")
+    f.event("PLAYER_LOGOUT")
+    assert(TraceContains(f, "event", "PLAYER_LEAVING_WORLD arg=nil open=nil timer=true"))
+    assert(TraceContains(f, "event", "PLAYER_LOGOUT arg=nil open=nil timer=true"))
+end)
+
+Test("inventory trace is opt-in and bounded", function()
+    local f = Fixture()
+    f.addon:InventoryTrace("test", "disabled")
+    assert(not f.ForeverAltsDB.inventoryTrace)
+    f.SlashCmdList.FOREVERALTS("invtrace on 123")
+    for i = 1, 310 do f.addon:InventoryTrace("test", tostring(i)) end
+    assert(#f.ForeverAltsDB.inventoryTrace == 300)
+    assert(f.ForeverAltsDB.inventoryTrace[1].detail == "11")
+    f.SlashCmdList.FOREVERALTS("invtrace off")
+    f.addon:InventoryTrace("test", "disabled")
+    assert(#f.ForeverAltsDB.inventoryTrace == 300)
+end)
+
+Test("inventory lookup trace identifies per-character bag and bank counts", function()
+    local f = Fixture()
+    f.ForeverAltsDB.settings.inventoryTrace = true
+    f.addon.ResolveWatchItem = function() return 123 end
+    f.addon.GetCharactersList = function()
+        return { { key = "Test Bear", inventory = { [123] = { bag = 1, bank = 13 } } } }
+    end
+    local total, breakdown = f.addon:GetItemInventorySummary(123)
+    assert(total == 14 and #breakdown == 1)
+    assert(TraceContains(f, "lookup-character", "item=123 character=Test Bear bag=1 bank=13"))
+    assert(TraceContains(f, "lookup", "item=123 total=14 characters=1"))
+end)
+
 print(string.format("Character saving regressions: %d passed, %d failed", passed, failed))
 assert(failed == 0, "Character saving regressions failed")

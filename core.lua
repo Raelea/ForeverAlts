@@ -201,6 +201,7 @@ local invScanTimer = nil
 local pendingBankScan = false
 
 function ForeverAlts:ScheduleInventoryScan(scanBank)
+    self:InventoryTrace("schedule", "requestBank=" .. tostring(scanBank) .. " pendingTimer=" .. tostring(invScanTimer) .. " pendingBank=" .. tostring(pendingBankScan) .. " open=" .. tostring(self.isBankOpen))
     if scanBank then
         pendingBankScan = true
     end
@@ -209,6 +210,7 @@ function ForeverAlts:ScheduleInventoryScan(scanBank)
     SafeAfter(0.5, function()
         invScanTimer = nil
         local doBank = pendingBankScan or (ForeverAlts.isBankOpen == true)
+        ForeverAlts:InventoryTrace("execute", "bank=" .. tostring(doBank) .. " pendingBank=" .. tostring(pendingBankScan) .. " open=" .. tostring(ForeverAlts.isBankOpen))
         pendingBankScan = false
         if ForeverAlts.ScanCurrentInventory then
             ForeverAlts:ScanCurrentInventory(doBank)
@@ -250,6 +252,12 @@ end
 
 eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
     ForeverAlts:TraceCharacterEvent(event, arg1)
+    if event == "BANKFRAME_OPENED" or event == "BANKFRAME_CLOSED" or event == "PLAYERBANKSLOTS_CHANGED"
+        or event == "BAG_UPDATE" or event == "BAG_UPDATE_DELAYED" or event == "PLAYER_LOGOUT"
+        or event == "PLAYER_LEAVING_WORLD" or event == "PLAYER_CAMPING" or event == "PLAYER_QUITING" then
+        ForeverAlts:InventoryTrace("event", event .. " arg=" .. tostring(arg1) .. " open=" .. tostring(ForeverAlts.isBankOpen)
+            .. " timer=" .. tostring(invScanTimer) .. " pendingBank=" .. tostring(pendingBankScan))
+    end
     if event == "ADDON_LOADED" then
         local loaded = (arg1 or ""):lower()
         if not arg1 or loaded == (addonName or ""):lower() or loaded == "foreveralts" or loaded == "clialts" then
@@ -697,6 +705,23 @@ local function SlashHandler(msg)
         if char then
             local summary = ForeverAlts:GetAccountSummary()
             ForeverAlts:Print(string.format("Recorded %s. Total characters tracked: %d.", char.name, summary.totalAlts))
+        end
+
+    elseif cmd == "invtrace" then
+        ForeverAlts:InitDB()
+        local action, item = (arg or ""):match("^(%S+)%s*(%d*)")
+        if action == "on" then
+            ForeverAltsDB.settings.inventoryTrace = true
+            ForeverAltsDB.settings.inventoryTraceItem = tonumber(item)
+            ForeverAlts:Print("Inventory trace enabled; item ID: " .. tostring(tonumber(item)))
+        elseif action == "off" then
+            ForeverAltsDB.settings.inventoryTrace = false
+            ForeverAlts:Print("Inventory trace disabled; saved history retained.")
+        elseif action == "clear" then
+            ForeverAltsDB.inventoryTrace = {}
+            ForeverAlts:Print("Inventory trace cleared.")
+        else
+            ForeverAlts:Print("Use /falts invtrace on [itemID], off, or clear. Trace is stored in SavedVariables.")
         end
 
     elseif cmd == "diagnostics" then
