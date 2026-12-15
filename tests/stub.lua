@@ -320,10 +320,22 @@ ItemRefTooltip = ItemRefTooltip or CreateDummyFrame("Frame", "ItemRefTooltip")
 TooltipDataProcessor = TooltipDataProcessor or {
     AddTooltipPostCall = function(dataType, callback) end,
 }
-Enum = Enum or {
-    TooltipDataType = { Item = 0 },
+Enum = Enum or {}
+Enum.TooltipDataType = Enum.TooltipDataType or { Item = 0 }
+Enum.BagIndex = Enum.BagIndex or {
+    Keyring = -1,
+    Backpack = 0,
+    Bag_1 = 1,
+    Bag_2 = 2,
+    Bag_3 = 3,
+    Bag_4 = 4,
+    ReagentBag = 5,
+    CharacterBankTab_1 = 6,
+    CharacterBankTab_9 = 14,
 }
+Enum.BankType = Enum.BankType or { Character = 0 }
 NUM_BAG_SLOTS = NUM_BAG_SLOTS or 4
+NUM_REAGENTBAG_SLOTS = NUM_REAGENTBAG_SLOTS or 1
 NUM_BANKBAGSLOTS = NUM_BANKBAGSLOTS or 6
 BANK_CONTAINER = BANK_CONTAINER or -1
 InCombatLockdown = InCombatLockdown or function() return false end
@@ -367,6 +379,10 @@ C_Container = C_Container or {
 }
 C_Container.PickupContainerItem = C_Container.PickupContainerItem or PickupContainerItem
 C_Container.SortBags = C_Container.SortBags or function() end
+C_Bank = C_Bank or {
+    FetchPurchasedBankTabIDs = function() return { 6 } end,
+    FetchNumPurchasedBankTabs = function() return 1 end,
+}
 C_QuestLog = C_QuestLog or {
     IsQuestFlaggedCompleted = function(questID) return false end,
     GetNumQuestLogEntries = function() return 0 end,

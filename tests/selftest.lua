@@ -2026,6 +2026,68 @@ function ForeverAlts:RunSelfTest()
     Assert(mergedInv[14047] and mergedInv[14047].bank == 80, "CollectInventory: preserves existing bank count for item 14047")
     Assert(mergedInv[2447] and mergedInv[2447].bank == 20, "CollectInventory: preserves existing bank count for item 2447")
 
+    -- 17h. WoW Forever container numbering (reagent bag 5, keyring -1, C_Bank tabs 6..14)
+    do
+        local oldGetSlots = self.GetNumContainerSlots
+        local oldGetItem = self.GetContainerItemData
+        local oldBank = C_Bank
+        local mockTabIDs = { 6, 7 }
+        local mockNumTabs = 2
+
+        self.GetNumContainerSlots = function(_, bag)
+            if bag == 0 or bag == 5 or bag == 6 or bag == 7 or bag == -1 or bag == -3 then
+                return 2
+            end
+            return 0
+        end
+        self.GetContainerItemData = function(_, bag, slot)
+            if bag == 0 and slot == 1 then return 12037, 3, "item:12037" end
+            if bag == 5 and slot == 1 then return 12037, 5, "item:12037" end
+            if bag == 5 and slot == 2 then return 2447, 12, "item:2447" end
+            if bag == -1 and slot == 1 then return 12344, 1, "item:12344" end
+            if bag == -3 and slot == 1 then return 99999, 4, "item:99999" end
+            if bag == 6 and slot == 1 then return 12037, 10, "item:12037" end
+            if bag == 7 and slot == 1 then return 14047, 20, "item:14047" end
+            return nil, 0, nil
+        end
+        C_Bank = {
+            FetchPurchasedBankTabIDs = function() return mockTabIDs end,
+            FetchNumPurchasedBankTabs = function() return mockNumTabs end,
+        }
+
+        local wfInv, wfBank = self:CollectInventory({}, true)
+        Assert(wfBank == true, "CollectInventory: returns true when C_Bank returns valid Forever bank tabs")
+        Assert(wfInv[12037] and wfInv[12037].bag == 8, "CollectInventory: sums backpack (3) and reagent bag 5 (5) = 8")
+        Assert(wfInv[12037] and wfInv[12037].bank == 10, "CollectInventory: reads tab 6 bank count (10)")
+        Assert(wfInv[2447] and wfInv[2447].bag == 12 and wfInv[2447].bank == nil,
+            "CollectInventory: reagent bag 5 is counted as carried bag, not bank")
+        Assert(wfInv[14047] and wfInv[14047].bank == 20, "CollectInventory: reads purchased bank tab 7 (20)")
+        Assert(wfInv[12344] == nil, "CollectInventory: ignores keyring (-1) when scanning bank")
+        Assert(wfInv[99999] == nil, "CollectInventory: ignores unimplemented container (-3)")
+
+        -- Invalid C_Bank tab lists preserve existing bank counts cleanly
+        local prevInv = { [12037] = { bag = 1, bank = 50 } }
+        for _, badTabs in ipairs({ {}, { 7 }, { 6, 5 }, { 6, 6 }, { 6, 15 } }) do
+            mockTabIDs = badTabs
+            mockNumTabs = #badTabs
+            local keptInv, okBank = self:CollectInventory(prevInv, true)
+            Assert(okBank == false, "CollectInventory: rejects invalid C_Bank tab list")
+            Assert(keptInv[12037] and keptInv[12037].bank == 50,
+                "CollectInventory: preserves saved bank count on invalid C_Bank list")
+        end
+
+        mockTabIDs = { 6, 7 }
+        mockNumTabs = 1
+        local mismatchInv, mismatchBank = self:CollectInventory(prevInv, true)
+        Assert(mismatchBank == false, "CollectInventory: rejects mismatched FetchNumPurchasedBankTabs count")
+        Assert(mismatchInv[12037] and mismatchInv[12037].bank == 50,
+            "CollectInventory: preserves saved bank count when tab count mismatches")
+
+        self.GetNumContainerSlots = oldGetSlots
+        self.GetContainerItemData = oldGetItem
+        C_Bank = oldBank
+    end
+
     ForeverAltsDB = oldInvTestDB; ForeverAltsDB = ForeverAltsDB
     end
 
@@ -2807,6 +2869,18 @@ function ForeverAlts:RunSelfTest()
     local pCount, pDetail = self:GetCharacterPendingMail(testMailDB.characters["Morvath-Forever"])
     Assert(pCount == 20, "Mail: Morvath has 20 pending items")
     Assert(pDetail:find("Linen Cloth") ~= nil, "Mail: Morvath pending detail mentions Linen Cloth")
+
+    -- 23b. GetMailReadySummary includes items in Reagent Bag (bag 5)
+    mockBags[5] = {
+        [1] = { itemID = 2447, count = 7, link = "|cff00ff00|Hitem:2447::::::::20:::::|h[Peacebloom]|h|r" },
+    }
+    self.GetNumContainerSlots = function(_, bag)
+        if bag == 0 then return 2 end
+        if bag == 5 then return 1 end
+        return 0
+    end
+    local reagentBagSummary = self:GetMailReadySummary()
+    Assert(reagentBagSummary.totalItems == 42, "Mail: GetMailReadySummary includes reagents stored in Reagent Bag (bag 5)")
 
     if self.SwitchTab and self.Render then
         self:SwitchTab(7)

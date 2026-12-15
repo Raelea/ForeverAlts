@@ -1140,6 +1140,43 @@ function ForeverAlts:GetNumContainerSlots(bagID)
     return 0
 end
 
+function ForeverAlts:GetCarriedBagBounds()
+    local firstBag = (Enum and Enum.BagIndex and Enum.BagIndex.Backpack) or 0
+    local lastBag = (Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag)
+        or ((NUM_BAG_SLOTS or 4) + (NUM_REAGENTBAG_SLOTS or 1))
+    return firstBag, lastBag
+end
+
+function ForeverAlts:GetCharacterBankContainerIDs()
+    if not (C_Bank and C_Bank.FetchPurchasedBankTabIDs and C_Bank.FetchNumPurchasedBankTabs
+        and Enum and Enum.BankType and Enum.BankType.Character ~= nil
+        and Enum.BagIndex and Enum.BagIndex.CharacterBankTab_1 ~= nil) then
+        return nil, false
+    end
+    local bankType = Enum.BankType.Character
+    local bankIDs = C_Bank.FetchPurchasedBankTabIDs(bankType)
+    local purchased = C_Bank.FetchNumPurchasedBankTabs(bankType)
+    if type(bankIDs) ~= "table" or type(purchased) ~= "number"
+        or purchased < 1 or #bankIDs ~= purchased then
+        return nil, false
+    end
+    local firstTab = Enum.BagIndex.CharacterBankTab_1
+    local lastTab = Enum.BagIndex.CharacterBankTab_9 or (firstTab + 8)
+    local seen = {}
+    local validIDs = {}
+    for _, bag in ipairs(bankIDs) do
+        if type(bag) ~= "number" or bag < firstTab or bag > lastTab or seen[bag] then
+            return nil, false
+        end
+        seen[bag] = true
+        table.insert(validIDs, bag)
+    end
+    if not seen[firstTab] then
+        return nil, false
+    end
+    return validIDs, true
+end
+
 function ForeverAlts:CollectInventory(existingInventory, forceScanBank)
     local inventory = {}
     local isBankOpen = forceScanBank
@@ -1148,11 +1185,9 @@ function ForeverAlts:CollectInventory(existingInventory, forceScanBank)
     end
 
     local newBag = {}
-    local numBags = NUM_BAG_SLOTS or 4
-    if self.IsRetail and self:IsRetail() then numBags = 5 end
-
-    pcall(function()
-        for bag = 0, numBags do
+    local firstBag, lastBag = self:GetCarriedBagBounds()
+    local bagOK = pcall(function()
+        for bag = firstBag, lastBag do
             local numSlots = self:GetNumContainerSlots(bag)
             for slot = 1, numSlots do
                 local itemID, count = self:GetContainerItemData(bag, slot)
@@ -1162,23 +1197,18 @@ function ForeverAlts:CollectInventory(existingInventory, forceScanBank)
             end
         end
     end)
+    if not bagOK then newBag = nil end
 
     local newBank = nil
+    local bankOK = false
     if isBankOpen then
         newBank = {}
-        pcall(function()
-            -- Main bank container (-1)
-            local mainSlots = self:GetNumContainerSlots(-1)
-            for slot = 1, mainSlots do
-                local itemID, count = self:GetContainerItemData(-1, slot)
-                if itemID and count and count > 0 then
-                    newBank[itemID] = (newBank[itemID] or 0) + count
-                end
+        bankOK = pcall(function()
+            local bankIDs, tabsValid = self:GetCharacterBankContainerIDs()
+            if not tabsValid then
+                error("Bank containers are unavailable")
             end
-            -- Bank bag containers
-            local firstBankBag = (NUM_BAG_SLOTS or 4) + 1
-            local lastBankBag = (NUM_BAG_SLOTS or 4) + (NUM_BANKBAGSLOTS or 7)
-            for bag = firstBankBag, lastBankBag do
+            for _, bag in ipairs(bankIDs) do
                 local numSlots = self:GetNumContainerSlots(bag)
                 for slot = 1, numSlots do
                     local itemID, count = self:GetContainerItemData(bag, slot)
@@ -1187,40 +1217,21 @@ function ForeverAlts:CollectInventory(existingInventory, forceScanBank)
                     end
                 end
             end
-            -- Reagent Bank (-3) if present
-            local reagentSlots = self:GetNumContainerSlots(-3)
-            if reagentSlots > 0 then
-                for slot = 1, reagentSlots do
-                    local itemID, count = self:GetContainerItemData(-3, slot)
-                    if itemID and count and count > 0 then
-                        newBank[itemID] = (newBank[itemID] or 0) + count
-                    end
-                end
-            end
         end)
+        if not bankOK then newBank = nil end
     end
 
-    -- Merge bag and bank
+    -- Merge bag and bank (preserve existing counts when a scan fails or is skipped)
     local allIDs = {}
-    for id in pairs(newBag) do allIDs[id] = true end
-    if newBank then
-        for id in pairs(newBank) do allIDs[id] = true end
-    elseif existingInventory then
-        for id, data in pairs(existingInventory) do
-            if data and data.bank and data.bank > 0 then
-                allIDs[id] = true
-            end
-        end
-    end
+    for id in pairs(existingInventory or {}) do allIDs[id] = true end
+    for id in pairs(newBag or {}) do allIDs[id] = true end
+    for id in pairs(newBank or {}) do allIDs[id] = true end
 
     for id in pairs(allIDs) do
-        local b = newBag[id] or 0
-        local k = 0
-        if newBank then
-            k = newBank[id] or 0
-        elseif existingInventory and existingInventory[id] then
-            k = existingInventory[id].bank or 0
-        end
+        local old = existingInventory and existingInventory[id]
+        if type(old) ~= "table" then old = {} end
+        local b = newBag and (newBag[id] or 0) or (old.bag or 0)
+        local k = newBank and (newBank[id] or 0) or (old.bank or 0)
         if b > 0 or k > 0 then
             inventory[id] = {
                 bag = (b > 0) and b or nil,
@@ -1229,7 +1240,7 @@ function ForeverAlts:CollectInventory(existingInventory, forceScanBank)
         end
     end
 
-    return inventory, isBankOpen
+    return inventory, bankOK
 end
 
 function ForeverAlts:ScanCurrentInventory(scanBank)
@@ -5366,8 +5377,8 @@ function ForeverAlts:GetMailReadySummary()
         if not GetContainerNumSlots or not GetContainerItemInfo then return summary end
     end
 
-    local numBags = NUM_BAG_SLOTS or 4
-    for bagID = 0, numBags do
+    local firstBag, lastBag = self:GetCarriedBagBounds()
+    for bagID = firstBag, lastBag do
         local numSlots = self:GetNumContainerSlots(bagID)
         for slot = 1, numSlots do
             local itemID, count, itemLink = self:GetContainerItemData(bagID, slot)
