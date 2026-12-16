@@ -5242,6 +5242,215 @@ function ForeverAlts:RunSelfTest()
         ForeverAltsDB = prevWNDB; ForeverAltsDB = ForeverAltsDB
     end
 
+    -- ------------------------------------------------------------------------
+    -- 43. Mail Economy: Profit Guard, Full-Stack Gathering & Petty Cash Top-Up
+    -- ------------------------------------------------------------------------
+    do
+        local prevEconDB = ForeverAltsDB
+        local prevPlayerFull = self.curPlayerFullName
+        local prevPlayerKey = self.curPlayerKey
+        local prevGetItemInfo = self.GetItemInfo
+        local prevGetItemData = self.GetContainerItemData
+        local prevGetNumSlots = self.GetNumContainerSlots
+        local prevGetMoney = GetMoney
+        local prevUnitFaction = UnitFactionGroup
+
+        local econDB = {
+            settings = {
+                skipMaxedCrafters = true,
+                mailFullStacksOnly = true,
+                mailProfitGuard = true,
+                altGoldFloorCopper = 5000,
+                altGoldSenderReserveCopper = 10000,
+                showMailAutoFillButton = true,
+                ignoredMailItems = {},
+            },
+            characters = {
+                ["RichMain-Forever"] = {
+                    name = "RichMain", fullName = "RichMain-Forever",
+                    faction = "Alliance", classFile = "PALADIN", level = 60,
+                    money = 50000,
+                    professions = { primary = {} },
+                },
+                ["MinerAlt-Forever"] = {
+                    name = "MinerAlt", fullName = "MinerAlt-Forever",
+                    faction = "Alliance", classFile = "WARRIOR", level = 25,
+                    money = 8000,
+                    professions = { primary = { { name = "Blacksmithing", rank = 120 }, { name = "Mining", rank = 150 } } },
+                },
+                ["SkinnerAlt-Forever"] = {
+                    name = "SkinnerAlt", fullName = "SkinnerAlt-Forever",
+                    faction = "Alliance", classFile = "HUNTER", level = 22,
+                    money = 1200, -- 12s (needs +38s to reach 50s floor)
+                    professions = { primary = { { name = "Leatherworking", rank = 120 } } },
+                },
+                ["HerbAlt-Forever"] = {
+                    name = "HerbAlt", fullName = "HerbAlt-Forever",
+                    faction = "Alliance", classFile = "DRUID", level = 15,
+                    money = 200, -- 2s (needs +48s to reach 50s floor)
+                    professions = { primary = { { name = "Alchemy", rank = 100 }, { name = "Herbalism", rank = 110 } } },
+                },
+                ["TailorAlt-Forever"] = {
+                    name = "TailorAlt", fullName = "TailorAlt-Forever",
+                    faction = "Alliance", classFile = "MAGE", level = 30,
+                    money = 12000,
+                    professions = { primary = { { name = "Tailoring", rank = 150 }, { name = "Enchanting", rank = 100 } } },
+                },
+                ["BankAlt-Forever"] = {
+                    name = "BankAlt", fullName = "BankAlt-Forever",
+                    faction = "Alliance", classFile = "ROGUE", level = 1,
+                    money = 50000,
+                    mailStreams = { bankOverflow = true },
+                    professions = { primary = {} },
+                },
+                ["HordeAlt-Forever"] = {
+                    name = "HordeAlt", fullName = "HordeAlt-Forever",
+                    faction = "Horde", classFile = "SHAMAN", level = 10,
+                    money = 0,
+                    professions = { primary = {} },
+                },
+            },
+        }
+        ForeverAltsDB = econDB; ForeverAltsDB = econDB
+        self.curPlayerFullName = "RichMain-Forever"
+        self.curPlayerKey = "RichMain-Forever"
+        GetMoney = function() return 50000 end
+        UnitFactionGroup = function() return "Alliance", "Alliance" end
+
+        local econBags = {
+            [0] = {
+                [1] = { itemID = 2835, count = 1, link = "|cffffffff|Hitem:2835::::::::60:::::|h[Rough Stone]|h|r" },       -- 1x4c = 4c <= 30c -> Unprofitable!
+                [2] = { itemID = 2447, count = 2, link = "|cffffffff|Hitem:2447::::::::60:::::|h[Peacebloom]|h|r" },        -- 2x10c = 20c <= 30c -> Unprofitable!
+                [3] = { itemID = 2318, count = 12, link = "|cffffffff|Hitem:2318::::::::60:::::|h[Light Leather]|h|r" },    -- 12/20 (180c > 30c) -> Partial hold
+                [4] = { itemID = 2770, count = 20, link = "|cffffffff|Hitem:2770::::::::60:::::|h[Copper Ore]|h|r" },       -- 20/20 (100c > 30c) -> Full stack!
+                [5] = { itemID = 3356, count = 3, link = "|cff1eff00|Hitem:3356::::::::60:::::|h[Kingsblood]|h|r" },         -- Green+ rare herb (210c > 30c) -> Bypass hold!
+                [6] = { itemID = 2589, count = 5, link = "|cffffffff|Hitem:2589::::::::60:::::|h[Linen Cloth]|h|r" },       -- Cloth 5/20 (65c > 30c) -> Cloth unaffected!
+                [7] = { itemID = 10940, count = 1, link = "|cffffffff|Hitem:10940::::::::60:::::|h[Strange Dust]|h|r" },    -- 0c vendor Enchanting mat -> Exempt!
+                [8] = { itemID = 4632, count = 1, link = "|cffffffff|Hitem:4632::::::::60:::::|h[Ornate Bronze Lockbox]|h|r" }, -- 0c Lockbox -> Exempt!
+                [9] = { itemID = 90001, count = 1, link = "|cffffffff|Hitem:90001::::::::60:::::|h[Pattern: Cheap Vest]|h|r" }, -- 20c Learnable recipe -> Exempt!
+                [10] = { itemID = 90002, count = 1, link = "|cffffffff|Hitem:90002::::::::60:::::|h[Formula: Useless Junk]|h|r" }, -- 20c Unneeded Bank recipe -> Unprofitable!
+            },
+        }
+        -- Item return format: name, link, quality, iLvl, reqLvl, type, subType, stackCount, equipLoc, tex, sellPrice, classID, subClassID, bindType
+        local econItemMeta = {
+            [2835] = { "Rough Stone", "item:2835", 1, 1, 0, "Trade Goods", "Metal & Stone", 20, "", "", 4, 7, 7, 0 },
+            [2447] = { "Peacebloom", "item:2447", 1, 1, 0, "Trade Goods", "Herb", 20, "", "", 10, 7, 9, 0 },
+            [2318] = { "Light Leather", "item:2318", 1, 1, 0, "Trade Goods", "Leather", 20, "", "", 15, 7, 6, 0 },
+            [2770] = { "Copper Ore", "item:2770", 1, 1, 0, "Trade Goods", "Metal & Stone", 20, "", "", 5, 7, 7, 0 },
+            [3356] = { "Kingsblood", "item:3356", 2, 20, 0, "Trade Goods", "Herb", 20, "", "", 70, 7, 9, 0 },
+            [2589] = { "Linen Cloth", "item:2589", 1, 1, 0, "Trade Goods", "Cloth", 20, "", "", 13, 7, 5, 0 },
+            [10940] = { "Strange Dust", "item:10940", 1, 1, 0, "Trade Goods", "Enchanting", 20, "", "", 0, 7, 12, 0 },
+            [4632] = { "Ornate Bronze Lockbox", "item:4632", 1, 1, 0, "Miscellaneous", "Junk", 1, "", "", 0, 15, 0, 0 },
+            [90001] = { "Pattern: Cheap Vest", "item:90001", 1, 10, 0, "Recipe", "Tailoring", 1, "", "", 20, 9, 2, 0 },
+            [90002] = { "Formula: Useless Junk", "item:90002", 1, 10, 0, "Recipe", "Blacksmithing", 1, "", "", 20, 9, 4, 0 },
+        }
+        self.GetItemInfo = function(selfOrID, id)
+            local target = tonumber((type(selfOrID) == "table" and id) or selfOrID)
+            local row = target and econItemMeta[target]
+            if row then return unpack(row) end
+            return nil
+        end
+        self.GetContainerItemData = function(_, bag, slot)
+            local itm = econBags[bag] and econBags[bag][slot]
+            if itm then return itm.itemID, itm.count, itm.link end
+            return nil
+        end
+        self.GetNumContainerSlots = function(_, bag)
+            return bag == 0 and 10 or 0
+        end
+
+        -- 43a. Default summary: full stacks + Green+ + Cloth + exempts mail; partials held; <=30c skipped
+        local sumDefault = self:GetMailReadySummary()
+        Assert(sumDefault.skippedUnprofitable == 3,
+            "MailEconomy: Skips 3 unprofitable <=30c stacks (Rough Stone, 2x Peacebloom, unneeded Bank recipe)")
+        Assert(sumDefault.heldPartialStacks == 1,
+            "MailEconomy: Holds 1 partial white Leather stack while waiting for full stack")
+        Assert(sumDefault.totalAttachments == 6,
+            "MailEconomy: Queues 6 profitable eligible stacks (Copper Ore 20/20, Kingsblood Green+, Cloth, Dust, Lockbox, Learnable Recipe)")
+        Assert(sumDefault.totalPostageCopper == 6 * 30,
+            "MailEconomy: Computes exact postage cost (6 attachments * 30c = 180c)")
+        Assert(sumDefault.byRecipient["SkinnerAlt-Forever"] == nil,
+            "MailEconomy: Partial Light Leather NOT queued without Shift-flush")
+        Assert(sumDefault.byRecipient["MinerAlt-Forever"] ~= nil and sumDefault.byRecipient["MinerAlt-Forever"].items[1].itemID == 2770,
+            "MailEconomy: Full Copper Ore 20/20 mails cleanly")
+        Assert(sumDefault.byRecipient["HerbAlt-Forever"] ~= nil and sumDefault.byRecipient["HerbAlt-Forever"].items[1].itemID == 3356,
+            "MailEconomy: Uncommon Green+ Kingsblood bypasses full-stack wait")
+        Assert(sumDefault.byRecipient["TailorAlt-Forever"] ~= nil and #sumDefault.byRecipient["TailorAlt-Forever"].items == 3,
+            "MailEconomy: Cloth partial, 0c Strange Dust, and Learnable 20c Pattern all route to TailorAlt")
+
+        -- 43b. Shift-Click Flush Partials: flushes Light Leather, STILL blocks <=30c unprofitable stacks!
+        local sumFlush = self:GetMailReadySummary({ flushPartials = true })
+        Assert(sumFlush.heldPartialStacks == 0,
+            "MailEconomy: Shift-flush releases partial Light Leather stack")
+        Assert(sumFlush.skippedUnprofitable == 3,
+            "MailEconomy: Profit guard STILL blocks <=30c unprofitable stacks even during Shift-flush")
+        Assert(sumFlush.byRecipient["SkinnerAlt-Forever"] ~= nil and sumFlush.byRecipient["SkinnerAlt-Forever"].items[1].itemID == 2318,
+            "MailEconomy: Shift-flush routes Light Leather to SkinnerAlt")
+
+        -- 43c. Low-Alt Petty Cash Top-Up list, faction filter, reserve guard & pre-fill
+        local lowList = self:GetLowAltTopUpList()
+        Assert(#lowList == 2,
+            "TopUp: Finds 2 same-faction alts below 50s floor (excludes MinerAlt 80s and HordeAlt)")
+        Assert(lowList[1].name == "HerbAlt-Forever" and lowList[1].deficit == 4800,
+            "TopUp: Prioritizes lowest alt first (HerbAlt 2s -> +48s)")
+        Assert(lowList[2].name == "SkinnerAlt-Forever" and lowList[2].deficit == 3800,
+            "TopUp: Calculates exact deficit for second alt (SkinnerAlt 12s -> +38s)")
+
+        SendMailFrame:Show()
+        self:InitMailAutoFillButton()
+        self:UpdateMailAutoFillButton()
+        Assert(self.mailTopUpButton ~= nil and self.mailTopUpButton:IsShown() == true,
+            "TopUp: [ TOP UP (2) ] button shows when alts need gold and sender is above reserve")
+
+        local topOk, topName, topAmt = self:FillSendMailGoldTopUp()
+        Assert(topOk == true and topName == "HerbAlt-Forever" and topAmt == 4800,
+            "TopUp: FillSendMailGoldTopUp pre-fills recipient HerbAlt and 4800c")
+        Assert(SendMailNameEditBox:GetText() == "HerbAlt-Forever",
+            "TopUp: Sets SendMailNameEditBox to HerbAlt-Forever")
+        Assert(SendMailMoney.copper == 4800,
+            "TopUp: Sets SendMailMoney copper to 4800")
+
+        -- Reserve protection: if sender only has 1g 10s (reserve 1g), cannot send 48s
+        GetMoney = function() return 11000 end
+        local lowTight = self:GetLowAltTopUpList()
+        Assert(#lowTight == 0,
+            "TopUp: Refuses top-ups that would drop sender below 1g reserve")
+        self:UpdateMailAutoFillButton()
+        Assert(self.mailTopUpButton:IsShown() == false,
+            "TopUp: Hides [ TOP UP ] button when sender reserve would be breached")
+
+        -- Slash commands: /falts fullstacks, /falts profitguard, /falts topup
+        GetMoney = function() return 50000 end
+        SlashCmdList["CLIALTS"]("fullstacks off")
+        Assert(ForeverAltsDB.settings.mailFullStacksOnly == false,
+            "Slash: /falts fullstacks off disables full-stack hold")
+        SlashCmdList["CLIALTS"]("fullstacks on")
+        Assert(ForeverAltsDB.settings.mailFullStacksOnly == true,
+            "Slash: /falts fullstacks on enables full-stack hold")
+        SlashCmdList["CLIALTS"]("profitguard off")
+        Assert(ForeverAltsDB.settings.mailProfitGuard == false,
+            "Slash: /falts profitguard off disables profit guard")
+        SlashCmdList["CLIALTS"]("profitguard on")
+        Assert(ForeverAltsDB.settings.mailProfitGuard == true,
+            "Slash: /falts profitguard on enables profit guard")
+        SlashCmdList["CLIALTS"]("topup 75")
+        Assert(ForeverAltsDB.settings.altGoldFloorCopper == 7500,
+            "Slash: /falts topup 75 sets floor to 75s (7500c)")
+        SlashCmdList["CLIALTS"]("topup off")
+        Assert(ForeverAltsDB.settings.altGoldFloorCopper == 0,
+            "Slash: /falts topup off disables petty cash top-up")
+
+        UnitFactionGroup = prevUnitFaction
+        GetMoney = prevGetMoney
+        self.GetNumContainerSlots = prevGetNumSlots
+        self.GetContainerItemData = prevGetItemData
+        self.GetItemInfo = prevGetItemInfo
+        self.curPlayerKey = prevPlayerKey
+        self.curPlayerFullName = prevPlayerFull
+        ForeverAltsDB = prevEconDB; ForeverAltsDB = ForeverAltsDB
+        self:UpdateMailAutoFillButton()
+    end
+
     -- Restore master state
     if masterState.db then
         ForeverAltsDB = masterState.db; ForeverAltsDB = ForeverAltsDB

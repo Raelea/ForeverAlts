@@ -1151,6 +1151,63 @@ local function SlashHandler(msg)
         ForeverAlts:Print(string.format("Overflow maxed (300) crafters to Bank: %s.",
             enabled and "|cff00ff66ENABLED|r" or "|cffffb033DISABLED|r"))
 
+    elseif cmd == "fullstacks" or cmd == "fullstack" then
+        local argLower = (arg or ""):lower():match("^%s*(.-)%s*$")
+        local enable = nil
+        if argLower == "on" or argLower == "true" or argLower == "1" then
+            enable = true
+        elseif argLower == "off" or argLower == "false" or argLower == "0" then
+            enable = false
+        end
+        local enabled = ForeverAlts:ToggleMailFullStacksOnly(enable)
+        ForeverAlts:Print(string.format("Full-Stack Gathering Hold (Leather/Herbs/Ore): %s.",
+            enabled and "|cff00ff66ENABLED|r" or "|cffffb033DISABLED|r"))
+
+    elseif cmd == "profitguard" or cmd == "postageguard" then
+        local argLower = (arg or ""):lower():match("^%s*(.-)%s*$")
+        local enable = nil
+        if argLower == "on" or argLower == "true" or argLower == "1" then
+            enable = true
+        elseif argLower == "off" or argLower == "false" or argLower == "0" then
+            enable = false
+        end
+        local enabled = ForeverAlts:ToggleMailProfitGuard(enable)
+        ForeverAlts:Print(string.format("Mail Postage Profit Guard (block <=30c vendor value): %s.",
+            enabled and "|cff00ff66ENABLED|r" or "|cffffb033DISABLED|r"))
+
+    elseif cmd == "topup" or cmd == "pettycash" then
+        local trimmed = (arg or ""):match("^%s*(.-)%s*$")
+        local lowerArg = trimmed:lower()
+        if lowerArg == "" then
+            local floorC = tonumber(ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.altGoldFloorCopper) or 0
+            local reserveC = tonumber(ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.altGoldSenderReserveCopper) or 10000
+            if floorC <= 0 then
+                ForeverAlts:Print("Petty Cash Top-Up: |cffffb033DISABLED|r. Usage: /falts topup <silver|fill|off>")
+            else
+                local low = ForeverAlts:GetLowAltTopUpList()
+                ForeverAlts:Print(string.format("Petty Cash Top-Up: Floor %s (Sender reserve %s) · %d alts need gold.",
+                    ForeverAlts:FormatMoney(floorC, true), ForeverAlts:FormatMoney(reserveC, true), #low))
+                for _, entry in ipairs(low) do
+                    DEFAULT_CHAT_FRAME:AddMessage(string.format("  * %s (Lvl %d): %s -> send +%s",
+                        entry.name, entry.level, ForeverAlts:FormatMoney(entry.currentMoney, true), ForeverAlts:FormatMoney(entry.deficit, true)))
+                end
+                ForeverAlts:Print("Usage: |cff00ff66/falts topup <silver|fill|off>|r")
+            end
+        elseif lowerArg == "off" or lowerArg == "disable" or lowerArg == "0" then
+            ForeverAlts:SetAltGoldFloorCopper(0)
+            ForeverAlts:Print("Petty Cash Top-Up: |cffffb033DISABLED|r.")
+        elseif lowerArg == "fill" or lowerArg == "send" or lowerArg == "now" then
+            ForeverAlts:FillSendMailGoldTopUp()
+        else
+            local silverVal = tonumber(trimmed)
+            if silverVal and silverVal > 0 then
+                local newFloor = ForeverAlts:SetAltGoldFloorCopper(math.floor(silverVal * 100))
+                ForeverAlts:Print(string.format("Petty Cash Top-Up floor set to %s.", ForeverAlts:FormatMoney(newFloor, true)))
+            else
+                ForeverAlts:Print("|cffff4444Usage: /falts topup <silver|fill|off>|r (e.g. /falts topup 50 for 50s)")
+            end
+        end
+
     elseif cmd == "copychat" or cmd == "chatcopy" or cmd == "clonechat" then
         if not arg or arg == "" then
             ForeverAlts:Print("Usage: |cff00ff66/falts copychat <character_name>|r (or configure in Settings Dialog)")

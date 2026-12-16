@@ -53,6 +53,8 @@ ForeverAlts.WHATS_NEW = {
             highlights = {
                 "Auto-Sync Chat Layout to All Alts: Pick a master alt in Settings or run /falts syncchat <alt|now|off> to auto-apply your chat tabs, fonts, colors, groups, channels, and positions on alt login (with combat deferral & edit detection).",
                 "Chat Layout Cloner Fixes: Excluded & auto-cleaned Blizzard's Voice Transcription (ChatFrame3) window, fixed modern WoW boolean handling so copied chat windows stay interactable, preserved dock tab order 2+, and guarded fontSize = 0.",
+                "Smart Full-Stack Mail & Profit Guard: Holds partial White Leather/Herbs/Ore until full stacks (Shift-Click Auto-Fill to flush partials; Green+ rares always send) and blocks any mail that costs more postage (30c) than vendor value.",
+                "Low-Alt Petty Cash Top-Up: Auto-shows a [ TOP UP (N) ] button at the mailbox when you have spare gold above 1g to fund same-faction alts below 50s (/falts topup <silver|off>).",
                 "Multi-Version What's New History: Keeps the latest 4 releases divided by version headers in a scrollable window.",
             },
         },
@@ -106,6 +108,7 @@ function ForeverAlts:GetWhatsNewVersions(maxVersions)
     end
     return result
 end
+ForeverAlts.MAIL_POSTAGE_COPPER = 30
 ForeverAlts.DB_VERSION = 3
 local CURRENT_DB_VERSION = 3
 local cachedCurrentChar = nil
@@ -522,6 +525,10 @@ function ForeverAlts:InitDB()
     ForeverAltsDB.settings.ignoredMailItems = ForeverAltsDB.settings.ignoredMailItems or {}
     if ForeverAltsDB.settings.autoMailConsumables == nil then ForeverAltsDB.settings.autoMailConsumables = false end
     if ForeverAltsDB.settings.skipMaxedCrafters == nil then ForeverAltsDB.settings.skipMaxedCrafters = true end
+    if ForeverAltsDB.settings.mailFullStacksOnly == nil then ForeverAltsDB.settings.mailFullStacksOnly = true end
+    if ForeverAltsDB.settings.mailProfitGuard == nil then ForeverAltsDB.settings.mailProfitGuard = true end
+    if ForeverAltsDB.settings.altGoldFloorCopper == nil then ForeverAltsDB.settings.altGoldFloorCopper = 5000 end
+    if ForeverAltsDB.settings.altGoldSenderReserveCopper == nil then ForeverAltsDB.settings.altGoldSenderReserveCopper = 10000 end
     if ForeverAltsDB.settings.showWhatsNewPopup == nil then ForeverAltsDB.settings.showWhatsNewPopup = true end
     if ForeverAltsDB.settings.fontSize == nil or ForeverAltsDB.settings.fontSize == 15 then ForeverAltsDB.settings.fontSize = 18 end
     ForeverAltsDB.settings.legacyUI = nil
@@ -675,6 +682,67 @@ function ForeverAlts:ToggleSkipMaxedCrafters(enable)
         self:RequestRender()
     end
     return ForeverAltsDB.settings.skipMaxedCrafters
+end
+
+function ForeverAlts:ToggleMailFullStacksOnly(enable)
+    if not ForeverAltsDB or not ForeverAltsDB.settings then
+        self:InitDB()
+    end
+    if enable == nil then
+        ForeverAltsDB.settings.mailFullStacksOnly = (ForeverAltsDB.settings.mailFullStacksOnly == false)
+    else
+        ForeverAltsDB.settings.mailFullStacksOnly = (enable == true)
+    end
+    if self.UpdateMailAutoFillButton then
+        self:UpdateMailAutoFillButton()
+    end
+    if self.UpdateSettingsDialog then
+        self:UpdateSettingsDialog()
+    end
+    if self.RequestRender then
+        self:RequestRender()
+    end
+    return ForeverAltsDB.settings.mailFullStacksOnly
+end
+
+function ForeverAlts:ToggleMailProfitGuard(enable)
+    if not ForeverAltsDB or not ForeverAltsDB.settings then
+        self:InitDB()
+    end
+    if enable == nil then
+        ForeverAltsDB.settings.mailProfitGuard = (ForeverAltsDB.settings.mailProfitGuard == false)
+    else
+        ForeverAltsDB.settings.mailProfitGuard = (enable == true)
+    end
+    if self.UpdateMailAutoFillButton then
+        self:UpdateMailAutoFillButton()
+    end
+    if self.UpdateSettingsDialog then
+        self:UpdateSettingsDialog()
+    end
+    if self.RequestRender then
+        self:RequestRender()
+    end
+    return ForeverAltsDB.settings.mailProfitGuard
+end
+
+function ForeverAlts:SetAltGoldFloorCopper(copper)
+    if not ForeverAltsDB or not ForeverAltsDB.settings then
+        self:InitDB()
+    end
+    local val = math.floor(tonumber(copper) or 0)
+    if val < 0 then val = 0 end
+    ForeverAltsDB.settings.altGoldFloorCopper = val
+    if self.UpdateMailAutoFillButton then
+        self:UpdateMailAutoFillButton()
+    end
+    if self.UpdateSettingsDialog then
+        self:UpdateSettingsDialog()
+    end
+    if self.RequestRender then
+        self:RequestRender()
+    end
+    return val
 end
 
 function ForeverAlts:ToggleWhatsNewPopup(enable)
@@ -5817,10 +5885,75 @@ function ForeverAlts:GetMailRoutingOverview()
     return overview
 end
 
-function ForeverAlts:GetMailReadySummary()
+function ForeverAlts:EvaluateMailEligibility(itemID, count, dest, opts)
+    local rawInfo = nil
+    if self.GetItemInfo and itemID then
+        local ok, res = pcall(function() return { self.GetItemInfo(itemID) } end)
+        if ok and type(res) == "table" and res[1] then
+            rawInfo = res
+        end
+    end
+    if not rawInfo and GetItemInfo and itemID then
+        local ok, res = pcall(function() return { GetItemInfo(itemID) } end)
+        if ok and type(res) == "table" and res[1] then
+            rawInfo = res
+        end
+    end
+
+    local quality = rawInfo and rawInfo[3]
+    local maxStack = (rawInfo and tonumber(rawInfo[8])) or 1
+    local sellPrice = rawInfo and tonumber(rawInfo[11])
+    local classID = rawInfo and rawInfo[12]
+    local subclassID = rawInfo and rawInfo[13]
+
+    local postage = self.MAIL_POSTAGE_COPPER or 30
+    local qty = tonumber(count) or 1
+    local totalVendor = (sellPrice and sellPrice > 0) and (sellPrice * qty) or 0
+    local meta = {
+        maxStack = maxStack,
+        sellPrice = sellPrice,
+        vendorCopper = totalVendor,
+        postageCopper = postage,
+        quality = quality,
+    }
+
+    local settings = ForeverAltsDB and ForeverAltsDB.settings
+    local profitGuardOn = not (settings and settings.mailProfitGuard == false)
+    if profitGuardOn then
+        local isExempt = dest and (
+            dest.category == "Mage Scrolls"
+            or dest.category == "Lockboxes"
+            or (type(dest.reason) == "string" and dest.reason:find("Learnable") ~= nil)
+        )
+        if not isExempt and sellPrice and sellPrice > 0 and totalVendor <= postage then
+            return false, "unprofitable", meta
+        end
+    end
+
+    local fullStacksOnly = (settings and settings.mailFullStacksOnly == true)
+    local flushPartials = (opts and opts.flushPartials == true)
+    if fullStacksOnly and not flushPartials then
+        local isGatheringMat = (classID == 7 and (subclassID == 6 or subclassID == 7 or subclassID == 9))
+            or (dest and (dest.category == "Leatherworking" or dest.category == "Herbalism" or dest.category == "Mining"))
+        if isGatheringMat and (quality or 1) <= 1 and maxStack > 1 and qty < maxStack then
+            return false, "partial_stack", meta
+        end
+    end
+
+    return true, nil, meta
+end
+
+function ForeverAlts:GetMailReadySummary(opts)
+    local options = opts or {}
+    local postage = self.MAIL_POSTAGE_COPPER or 30
     local summary = {
         totalPackages = 0,
         totalItems = 0,
+        totalAttachments = 0,
+        totalPostageCopper = 0,
+        heldPartialStacks = 0,
+        skippedUnprofitable = 0,
+        savedPostageCopper = 0,
         byRecipient = {},
     }
 
@@ -5836,30 +5969,46 @@ function ForeverAlts:GetMailReadySummary()
             if itemID and itemID > 0 and (count or 0) > 0 then
                 local dest = self:GetMaterialDestination(itemID, nil, nil, nil, nil, itemLink, bagID, slot)
                 if dest and not dest.isCurrentPlayer and not self:IsCurrentPlayer(dest.destName) and not self:IsCurrentPlayer(dest.destChar) then
-                    local rName = dest.destName
-                    if not summary.byRecipient[rName] then
-                        summary.byRecipient[rName] = {
-                            destChar = dest.destChar,
-                            destName = rName,
-                            classFile = dest.classFile,
-                            tier = dest.tier,
-                            items = {},
-                        }
-                        summary.totalPackages = summary.totalPackages + 1
+                    local eligible, reasonKey, meta = self:EvaluateMailEligibility(itemID, count, dest, options)
+                    if not eligible then
+                        summary.savedPostageCopper = summary.savedPostageCopper + (meta and meta.postageCopper or postage)
+                        if reasonKey == "unprofitable" then
+                            summary.skippedUnprofitable = summary.skippedUnprofitable + 1
+                        elseif reasonKey == "partial_stack" then
+                            summary.heldPartialStacks = summary.heldPartialStacks + 1
+                        end
+                    else
+                        local rName = dest.destName
+                        if not summary.byRecipient[rName] then
+                            summary.byRecipient[rName] = {
+                                destChar = dest.destChar,
+                                destName = rName,
+                                classFile = dest.classFile,
+                                tier = dest.tier,
+                                postageCopper = 0,
+                                items = {},
+                            }
+                            summary.totalPackages = summary.totalPackages + 1
+                        end
+                        local itemName = nil
+                        if GetItemInfo then itemName = GetItemInfo(itemID) end
+                        table.insert(summary.byRecipient[rName].items, {
+                            itemID = itemID,
+                            name = itemName or (itemLink and itemLink:match("%[(.-)%]")) or string.format("Item #%d", itemID),
+                            link = itemLink,
+                            count = count,
+                            maxStack = meta and meta.maxStack or 1,
+                            vendorCopper = meta and meta.vendorCopper or 0,
+                            reason = dest.reason,
+                            category = dest.category,
+                            bag = bagID,
+                            slot = slot,
+                        })
+                        summary.totalItems = summary.totalItems + count
+                        summary.totalAttachments = summary.totalAttachments + 1
+                        summary.totalPostageCopper = summary.totalPostageCopper + postage
+                        summary.byRecipient[rName].postageCopper = summary.byRecipient[rName].postageCopper + postage
                     end
-                    local itemName = nil
-                    if GetItemInfo then itemName = GetItemInfo(itemID) end
-                    table.insert(summary.byRecipient[rName].items, {
-                        itemID = itemID,
-                        name = itemName or (itemLink and itemLink:match("%[(.-)%]")) or string.format("Item #%d", itemID),
-                        link = itemLink,
-                        count = count,
-                        reason = dest.reason,
-                        category = dest.category,
-                        bag = bagID,
-                        slot = slot,
-                    })
-                    summary.totalItems = summary.totalItems + count
                 end
             end
         end
@@ -5908,7 +6057,7 @@ function ForeverAlts:PrintMailRouting()
     return fb, true
 end
 
-function ForeverAlts:FillSendMailNextBatch(targetRecipient, isSimulated)
+function ForeverAlts:FillSendMailNextBatch(targetRecipient, isSimulated, flushPartials)
     if InCombatLockdown and InCombatLockdown() then
         self:Print("|cffff4444Cannot auto-fill mail while in combat.|r")
         return false, "In combat"
@@ -5940,9 +6089,23 @@ function ForeverAlts:FillSendMailNextBatch(targetRecipient, isSimulated)
         return false, "SendMailFrame not visible"
     end
 
-    local summary = self:GetMailReadySummary()
+    local summary = self:GetMailReadySummary({ flushPartials = (flushPartials == true) })
     if not summary or summary.totalPackages == 0 or not next(summary.byRecipient) then
-        self:Print("No items in your bags match routing rules for other alts.")
+        local held = summary and summary.heldPartialStacks or 0
+        local skipped = summary and summary.skippedUnprofitable or 0
+        if held > 0 or skipped > 0 then
+            local parts = {}
+            if held > 0 then
+                table.insert(parts, string.format("%d partial gathering stacks held (Shift-Click Auto-Fill to flush)", held))
+            end
+            if skipped > 0 then
+                local savedStr = self:FormatMoney(summary.savedPostageCopper or (skipped * (self.MAIL_POSTAGE_COPPER or 30)), true)
+                table.insert(parts, string.format("%d unprofitable stacks skipped (<=30c, saved %s)", skipped, savedStr))
+            end
+            self:Print("|cff57d6e8[Mail Router]|r Nothing ready to send: " .. table.concat(parts, "; ") .. ".")
+        else
+            self:Print("No items in your bags match routing rules for other alts.")
+        end
         if self.UpdateMailAutoFillButton then self:UpdateMailAutoFillButton() end
         return false, "No mail-ready items"
     end
@@ -6073,8 +6236,9 @@ function ForeverAlts:FillSendMailNextBatch(targetRecipient, isSimulated)
 
     if attachedCount > 0 then
         local coloredName = self:ColorizePlayerName(chosenGroup.destName, chosenGroup.classFile)
-        self:Print(string.format("|cff57d6e8[Mail Router]|r Loaded package for %s (%d items attached). Review and click |cff00ff66Send Mail|r.",
-            coloredName, attachedCount))
+        local postageStr = self:FormatMoney(attachedCount * (self.MAIL_POSTAGE_COPPER or 30), true)
+        self:Print(string.format("|cff57d6e8[Mail Router]|r Loaded package for %s (%d items, postage: %s). Review and click |cff00ff66Send Mail|r.",
+            coloredName, attachedCount, postageStr))
         if PlaySound and SOUNDKIT and SOUNDKIT.IG_BACKPACK_OPEN then
             pcall(PlaySound, SOUNDKIT.IG_BACKPACK_OPEN)
         end
@@ -6087,6 +6251,169 @@ function ForeverAlts:FillSendMailNextBatch(targetRecipient, isSimulated)
     end
 
     return true, chosenGroup.destName, attachedCount
+end
+
+function ForeverAlts:GetLowAltTopUpList()
+    local list = {}
+    if not ForeverAltsDB or not ForeverAltsDB.characters or not ForeverAltsDB.settings then
+        return list
+    end
+
+    local floorCopper = tonumber(ForeverAltsDB.settings.altGoldFloorCopper) or 0
+    if floorCopper <= 0 then
+        return list
+    end
+
+    local reserveCopper = tonumber(ForeverAltsDB.settings.altGoldSenderReserveCopper) or 10000
+    local postage = self.MAIL_POSTAGE_COPPER or 30
+    local senderMoney = (GetMoney and GetMoney()) or 0
+    if senderMoney <= reserveCopper then
+        return list
+    end
+
+    local curFaction = nil
+    if UnitFactionGroup then
+        local fac = UnitFactionGroup("player")
+        if type(fac) == "string" and fac ~= "" then
+            curFaction = fac
+        end
+    end
+    local curKey = self.curPlayerKey or (self.GetCharacterKey and self:GetCharacterKey())
+    local curChar = curKey and ForeverAltsDB.characters[curKey]
+    if not curFaction and curChar and curChar.faction then
+        curFaction = curChar.faction
+    end
+
+    for k, c in pairs(ForeverAltsDB.characters) do
+        if type(c) == "table" and not c.ignored then
+            local dispName = c.fullName or c.name or k
+            local isSelf = (curKey and k == curKey)
+                or self:IsCurrentPlayer(k)
+                or self:IsCurrentPlayer(c)
+                or self:IsCurrentPlayer(dispName)
+            if not isSelf then
+                local sameFaction = (not curFaction) or (not c.faction) or (c.faction == curFaction)
+                if sameFaction then
+                    local altMoney = tonumber(c.money) or 0
+                    local deficit = floorCopper - altMoney
+                    if deficit >= 100 and (senderMoney - deficit - postage) >= reserveCopper then
+                        table.insert(list, {
+                            key = k,
+                            name = dispName,
+                            classFile = c.classFile or c.class or "WARRIOR",
+                            level = tonumber(c.level) or 1,
+                            currentMoney = altMoney,
+                            deficit = deficit,
+                        })
+                    end
+                end
+            end
+        end
+    end
+
+    table.sort(list, function(a, b)
+        if a.deficit ~= b.deficit then
+            return a.deficit > b.deficit
+        end
+        return (a.name or "") < (b.name or "")
+    end)
+
+    return list
+end
+
+function ForeverAlts:FillSendMailGoldTopUp(targetAltKey, isSimulated)
+    if InCombatLockdown and InCombatLockdown() then
+        self:Print("|cffff4444Cannot auto-fill petty cash mail while in combat.|r")
+        return false, "In combat"
+    end
+
+    if targetAltKey and self:IsCurrentPlayer(targetAltKey) then
+        self:Print("|cffff4444[Mail Router]|r Cannot send petty cash top-up to the currently logged in character.|r")
+        return false, "Recipient is current player"
+    end
+
+    local isSendMailVisible = SendMailFrame and ((SendMailFrame.IsVisible and SendMailFrame:IsVisible()) or (SendMailFrame.IsShown and SendMailFrame:IsShown()))
+    if not isSendMailVisible then
+        local mft2 = rawget(_G, "MailFrameTab2")
+        local mf = rawget(_G, "MailFrame")
+        if mf and ((mf.IsVisible and mf:IsVisible()) or (mf.IsShown and mf:IsShown())) and mft2 then
+            if mft2.Click then
+                mft2:Click()
+            elseif mft2.GetScript and mft2:GetScript("OnClick") then
+                mft2:GetScript("OnClick")(mft2)
+            end
+        end
+    end
+
+    isSendMailVisible = SendMailFrame and ((SendMailFrame.IsVisible and SendMailFrame:IsVisible()) or (SendMailFrame.IsShown and SendMailFrame:IsShown()))
+    if not isSendMailVisible then
+        self:Print("|cffff4444Mailbox Send Mail window is not open.|r")
+        return false, "SendMailFrame not visible"
+    end
+
+    local list = self:GetLowAltTopUpList()
+    if #list == 0 then
+        local floorCopper = tonumber(ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.altGoldFloorCopper) or 0
+        if floorCopper <= 0 then
+            self:Print("|cff57d6e8[Mail Router]|r Petty cash top-up is disabled (/falts topup 50 to enable).")
+        else
+            self:Print("|cff57d6e8[Mail Router]|r No same-faction alts need a petty cash top-up (or sender is below gold reserve).")
+        end
+        if self.UpdateMailAutoFillButton then self:UpdateMailAutoFillButton() end
+        return false, "No alts need top-up"
+    end
+
+    local chosen = list[1]
+    if targetAltKey and targetAltKey ~= "" then
+        local qLower = targetAltKey:lower()
+        for _, entry in ipairs(list) do
+            if entry.key:lower() == qLower or entry.name:lower() == qLower then
+                chosen = entry
+                break
+            end
+        end
+    end
+
+    if self:IsCurrentPlayer(chosen.name) or self:IsCurrentPlayer(chosen.key) then
+        self:Print("|cffff4444[Mail Router]|r Cannot route mail to the character currently logged in.|r")
+        return false, "Cannot mail to self"
+    end
+
+    if not isSimulated then
+        if SendMailNameEditBox then
+            SendMailNameEditBox:SetText(chosen.name)
+            if SendMailNameEditBox.HighlightText then
+                SendMailNameEditBox:HighlightText(0, 0)
+            end
+            if SendMailNameEditBox.ClearFocus then
+                SendMailNameEditBox:ClearFocus()
+            end
+        end
+        if SendMailSubjectEditBox then
+            SendMailSubjectEditBox:SetText("ForeverAlts: Petty Cash Top-Up")
+        end
+        if MoneyInputFrame_SetCopper and SendMailMoney then
+            pcall(MoneyInputFrame_SetCopper, SendMailMoney, chosen.deficit)
+        elseif SendMailMoneyGold or SendMailMoneySilver or SendMailMoneyCopper then
+            local g = math.floor(chosen.deficit / 10000)
+            local s = math.floor((chosen.deficit % 10000) / 100)
+            local cRem = math.floor(chosen.deficit % 100)
+            if SendMailMoneyGold and SendMailMoneyGold.SetText then SendMailMoneyGold:SetText(tostring(g)) end
+            if SendMailMoneySilver and SendMailMoneySilver.SetText then SendMailMoneySilver:SetText(tostring(s)) end
+            if SendMailMoneyCopper and SendMailMoneyCopper.SetText then SendMailMoneyCopper:SetText(tostring(cRem)) end
+        end
+    end
+
+    local coloredName = self:ColorizePlayerName(chosen.name, chosen.classFile)
+    local amtStr = self:FormatMoney(chosen.deficit, true)
+    self:Print(string.format("|cff57d6e8[Mail Router]|r Pre-filled %s petty cash top-up for %s. Review and click |cff00ff66Send Mail|r.",
+        amtStr, coloredName))
+
+    if self.UpdateMailAutoFillButton then
+        self:UpdateMailAutoFillButton()
+    end
+
+    return true, chosen.name, chosen.deficit
 end
 
 -- ----------------------------------------------------------------------------

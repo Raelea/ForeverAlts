@@ -460,6 +460,21 @@ SendMailFrame = SendMailFrame or CreateDummyFrame("Frame", "SendMailFrame")
 SendMailNameEditBox = SendMailNameEditBox or CreateDummyFrame("EditBox", "SendMailNameEditBox", SendMailFrame)
 SendMailSubjectEditBox = SendMailSubjectEditBox or CreateDummyFrame("EditBox", "SendMailSubjectEditBox", SendMailFrame)
 SendMailMailButton = SendMailMailButton or CreateDummyFrame("Button", "SendMailMailButton", SendMailFrame)
+SendMailMoney = SendMailMoney or CreateDummyFrame("Frame", "SendMailMoney", SendMailFrame)
+SendMailMoney.copper = SendMailMoney.copper or 0
+SendMailMoneyGold = SendMailMoneyGold or CreateDummyFrame("EditBox", "SendMailMoneyGold", SendMailMoney)
+SendMailMoneySilver = SendMailMoneySilver or CreateDummyFrame("EditBox", "SendMailMoneySilver", SendMailMoney)
+SendMailMoneyCopper = SendMailMoneyCopper or CreateDummyFrame("EditBox", "SendMailMoneyCopper", SendMailMoney)
+MoneyInputFrame_SetCopper = MoneyInputFrame_SetCopper or function(frame, copper)
+    if frame then frame.copper = copper end
+    if frame == SendMailMoney then
+        local c = tonumber(copper) or 0
+        SendMailMoneyGold:SetText(tostring(math.floor(c / 10000)))
+        SendMailMoneySilver:SetText(tostring(math.floor((c % 10000) / 100)))
+        SendMailMoneyCopper:SetText(tostring(math.floor(c % 100)))
+    end
+end
+GetMoney = GetMoney or function() return 50000 end
 ClickSendMailItemButton = ClickSendMailItemButton or function(index, clear) end
 GetSendMailItem = GetSendMailItem or function(index) return nil end
 UseContainerItem = UseContainerItem or function(bag, slot) end

@@ -3521,6 +3521,13 @@ function ForeverAlts:CreateModernMainFrame()
     btnOverflowMaxed:SetPoint("TOPRIGHT", mailRoutingBanner, "TOPRIGHT", -12, -6)
     mailRoutingBanner.btnOverflowMaxed = btnOverflowMaxed
 
+    local btnFullStacksOnly = CreateRetroButton(mailRoutingBanner, "Full Stacks (Mats): ON", 210, 20, function()
+        ForeverAlts:ToggleMailFullStacksOnly()
+        ForeverAlts:Render()
+    end, 10)
+    btnFullStacksOnly:SetPoint("RIGHT", btnOverflowMaxed, "LEFT", -8, 0)
+    mailRoutingBanner.btnFullStacksOnly = btnFullStacksOnly
+
     local mrLine1 = mailRoutingBanner:CreateFontString(nil, "OVERLAY")
     self:SetWidgetFont(mrLine1, 11, "")
     mrLine1:SetPoint("TOPLEFT", mailRoutingBanner, "TOPLEFT", 12, -29)
@@ -5116,6 +5123,10 @@ function ForeverAlts:Render(force)
                 if mrb.btnOverflowMaxed and mrb.btnOverflowMaxed.label then
                     local skipMax = (ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.skipMaxedCrafters == true)
                     mrb.btnOverflowMaxed.label:SetText(skipMax and "|cff55e39aOverflow Maxed (300): ON|r" or "|cffffb033Overflow Maxed (300): OFF|r")
+                end
+                if mrb.btnFullStacksOnly and mrb.btnFullStacksOnly.label then
+                    local fsOnly = (ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.mailFullStacksOnly == true)
+                    mrb.btnFullStacksOnly.label:SetText(fsOnly and "|cff55e39aFull Stacks (Mats): ON|r" or "|cffffb033Full Stacks (Mats): OFF|r")
                 end
                 local overview = (self.GetMailRoutingOverview and self:GetMailRoutingOverview()) or {}
                 local row1, row2 = {}, {}
@@ -9497,25 +9508,51 @@ end
 -- ----------------------------------------------------------------------------
 function ForeverAlts:UpdateMailAutoFillButton()
     local btn = self.mailAutoFillButton
-    if not btn then return end
     local t = self:GetTheme()
 
     local summary = self:GetMailReadySummary()
     local count = summary and summary.totalPackages or 0
+    local held = summary and summary.heldPartialStacks or 0
 
-    if count > 0 then
-        if btn.label then
-            btn.label:SetText(string.format("|cff%s[ AUTO-FILL (%d) ]|r", t.highlightHex or "ffd34e", count))
+    if btn then
+        if count > 0 then
+            if btn.label then
+                btn.label:SetText(string.format("|cff%s[ AUTO-FILL (%d) ]|r", t.highlightHex or "ffd34e", count))
+            end
+            if btn.SetBackdropBorderColor then
+                btn:SetBackdropBorderColor(t.border[1], t.border[2], t.border[3], 0.9)
+            end
+        elseif held > 0 then
+            if btn.label then
+                btn.label:SetText(string.format("|cff%s[ HELD (%d) ]|r", t.mutedHex or "a9a08c", held))
+            end
+            if btn.SetBackdropBorderColor then
+                btn:SetBackdropBorderColor(t.border[1], t.border[2], t.border[3], 0.5)
+            end
+        else
+            if btn.label then
+                btn.label:SetText(string.format("|cff%s[ NO ROUTED MAIL ]|r", t.mutedHex or "a9a08c"))
+            end
+            if btn.SetBackdropBorderColor then
+                btn:SetBackdropBorderColor(t.border[1], t.border[2], t.border[3], 0.4)
+            end
         end
-        if btn.SetBackdropBorderColor then
-            btn:SetBackdropBorderColor(t.border[1], t.border[2], t.border[3], 0.9)
-        end
-    else
-        if btn.label then
-            btn.label:SetText(string.format("|cff%s[ NO ROUTED MAIL ]|r", t.mutedHex or "a9a08c"))
-        end
-        if btn.SetBackdropBorderColor then
-            btn:SetBackdropBorderColor(t.border[1], t.border[2], t.border[3], 0.4)
+    end
+
+    local topBtn = self.mailTopUpButton
+    if topBtn then
+        local enabled = not (ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.showMailAutoFillButton == false)
+        local lowAlts = (enabled and self.GetLowAltTopUpList) and self:GetLowAltTopUpList() or {}
+        if enabled and #lowAlts > 0 then
+            if topBtn.label then
+                topBtn.label:SetText(string.format("|cff55e39a[ TOP UP (%d) ]|r", #lowAlts))
+            end
+            if topBtn.SetBackdropBorderColor then
+                topBtn:SetBackdropBorderColor(0.33, 0.89, 0.60, 0.9)
+            end
+            topBtn:Show()
+        else
+            topBtn:Hide()
         end
     end
 end
@@ -9568,9 +9605,26 @@ function ForeverAlts:InitMailAutoFillButton()
             GameTooltip:ClearLines()
             GameTooltip:AddLine("|cfff2c94cForeverAlts: Mail Auto-Fill|r")
             GameTooltip:AddLine("|cff55e39aLeft-Click|r: Fill next alt recipient & attach items", 0.9, 0.9, 0.9)
+            GameTooltip:AddLine("|cff55e39aShift+Left-Click|r: Flush profitable partial stacks now", 0.9, 0.9, 0.9)
             local autoSend = ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.autoFillMailOnSend
             GameTooltip:AddLine(string.format("|cff57d6e8Right-Click|r: Auto-load next on Send (|cffffd700%s|r)", autoSend and "ENABLED" or "DISABLED"), 0.9, 0.9, 0.9)
-            GameTooltip:AddLine("|cffa9a08cYou review items and manually click Send Mail.|r", 0.7, 0.7, 0.7)
+
+            local sum = ForeverAlts:GetMailReadySummary()
+            if sum and (sum.totalPostageCopper or 0) > 0 then
+                GameTooltip:AddLine(string.format("Ready Postage (%d slots): %s",
+                    sum.totalAttachments or 0, ForeverAlts:FormatMoney(sum.totalPostageCopper, true)), 0.9, 0.9, 0.9)
+            end
+            if sum and (sum.heldPartialStacks or 0) > 0 then
+                GameTooltip:AddLine(string.format("|cffffb033Held Partial Gathering Stacks:|r %d (wait for full stack)", sum.heldPartialStacks), 0.9, 0.9, 0.9)
+            end
+            if sum and (sum.skippedUnprofitable or 0) > 0 then
+                GameTooltip:AddLine(string.format("|cff55e39aProfit Guard Skipped (<=30c):|r %d (saved %s)",
+                    sum.skippedUnprofitable, ForeverAlts:FormatMoney(sum.savedPostageCopper or 0, true)), 0.9, 0.9, 0.9)
+            end
+            local fsOn = (ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.mailFullStacksOnly == true)
+            local pgOn = not (ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.mailProfitGuard == false)
+            GameTooltip:AddLine(string.format("|cffa9a08cFull Stacks: %s · Profit Guard: %s|r",
+                fsOn and "ON" or "OFF", pgOn and "ON" or "OFF"), 0.7, 0.7, 0.7)
             GameTooltip:Show()
         end
         if s.SetBackdropColor then
@@ -9594,9 +9648,72 @@ function ForeverAlts:InitMailAutoFillButton()
                 ForeverAlts:UpdateMailAutoFillButton()
             end
         else
-            ForeverAlts:FillSendMailNextBatch()
+            local flushPartials = (IsShiftKeyDown and IsShiftKeyDown()) and true or false
+            ForeverAlts:FillSendMailNextBatch(nil, false, flushPartials)
         end
     end)
+
+    local topBtn = _G["ForeverAltsMailTopUpBtn"] or CreateFrame("Button", "ForeverAltsMailTopUpBtn", parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    topBtn:SetSize(115, 20)
+    topBtn:ClearAllPoints()
+    if SendMailSubjectEditBox then
+        topBtn:SetPoint("LEFT", SendMailSubjectEditBox, "RIGHT", 6, 0)
+    else
+        topBtn:SetPoint("TOPLEFT", btn, "BOTTOMLEFT", 0, -4)
+    end
+    topBtn:SetFrameStrata("HIGH")
+    if topBtn.SetBackdrop then
+        topBtn:SetBackdrop({
+            bgFile = "Interface\\Buttons\\WHITE8X8",
+            edgeFile = "Interface\\Buttons\\WHITE8X8",
+            tile = false, tileSize = 0, edgeSize = 1,
+            insets = { left = 1, right = 1, top = 1, bottom = 1 }
+        })
+        if topBtn.SetBackdropColor then
+            topBtn:SetBackdropColor(0.08, 0.08, 0.08, 0.9)
+        end
+        if topBtn.SetBackdropBorderColor then
+            topBtn:SetBackdropBorderColor(0.33, 0.89, 0.60, 0.9)
+        end
+    end
+    local topLabel = topBtn.label or topBtn:CreateFontString(nil, "OVERLAY")
+    self:SetWidgetFont(topLabel, 12, "OUTLINE")
+    topLabel:SetPoint("CENTER", topBtn, "CENTER", 0, 0)
+    topLabel:SetText("|cff55e39a[ TOP UP ]|r")
+    topBtn.label = topLabel
+    topBtn:RegisterForClicks("LeftButtonUp")
+    topBtn:SetScript("OnEnter", function(s)
+        if GameTooltip then
+            GameTooltip:SetOwner(s, "ANCHOR_TOPRIGHT")
+            GameTooltip:ClearLines()
+            GameTooltip:AddLine("|cff55e39aForeverAlts: Low-Alt Petty Cash Top-Up|r")
+            local floorCopper = tonumber(ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.altGoldFloorCopper) or 0
+            GameTooltip:AddLine(string.format("Left-Click: Pre-fill mail to bring alt up to %s", ForeverAlts:FormatMoney(floorCopper, true)), 0.9, 0.9, 0.9)
+            local lowAlts = ForeverAlts:GetLowAltTopUpList()
+            local shownMax = math.min(#lowAlts, 8)
+            for idx = 1, shownMax do
+                local a = lowAlts[idx]
+                GameTooltip:AddLine(string.format("  * %s (Lvl %d): %s -> +%s",
+                    a.name, a.level, ForeverAlts:FormatMoney(a.currentMoney, true), ForeverAlts:FormatMoney(a.deficit, true)), 0.9, 0.9, 0.9)
+            end
+            GameTooltip:AddLine("|cffa9a08cConfigure via /falts topup <silver|off>|r", 0.7, 0.7, 0.7)
+            GameTooltip:Show()
+        end
+        if s.SetBackdropColor then
+            s:SetBackdropColor(0.1, 0.22, 0.14, 0.95)
+        end
+    end)
+    topBtn:SetScript("OnLeave", function(s)
+        if GameTooltip then GameTooltip:Hide() end
+        if s.SetBackdropColor then
+            s:SetBackdropColor(0.08, 0.08, 0.08, 0.9)
+        end
+    end)
+    topBtn:SetScript("OnClick", function()
+        ForeverAlts:FillSendMailGoldTopUp()
+    end)
+    topBtn:Hide()
+    self.mailTopUpButton = topBtn
 
     if parent and parent.HookScript then
         pcall(parent.HookScript, parent, "OnShow", function()
@@ -9635,6 +9752,9 @@ function ForeverAlts:ToggleMailAutoFillButton(enable)
     else
         if self.mailAutoFillButton then
             self.mailAutoFillButton:Hide()
+        end
+        if self.mailTopUpButton then
+            self.mailTopUpButton:Hide()
         end
     end
     return enable
