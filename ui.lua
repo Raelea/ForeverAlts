@@ -6646,7 +6646,7 @@ function ForeverAlts:ExecutePromptCommand(input)
         end
 
     elseif cmd == "version" or cmd == "ver" then
-        local ver = tostring(self.VERSION or "1.4.4")
+        local ver = tostring(self.VERSION or "1.4.5")
         self:SetPromptFeedback(string.format("ForeverAlts Version: v%s", ver))
         self:PrintVersion()
 
@@ -8158,7 +8158,7 @@ function ForeverAlts:ShowWhatsNewPopup(forceShow)
         end
 
         local info = self.WHATS_NEW or {}
-        local verStr = tostring(info.version or self.VERSION or "1.4.4")
+        local verStr = tostring(info.version or self.VERSION or "1.4.5")
         local titleStr = info.title or string.format("What's New in ForeverAlts v%s", verStr)
         local versionList = (self.GetWhatsNewVersions and self:GetWhatsNewVersions()) or {
             { version = verStr, highlights = info.highlights or {} },
@@ -9688,7 +9688,10 @@ function ForeverAlts:InitMailAutoFillButton()
             GameTooltip:ClearLines()
             GameTooltip:AddLine("|cff55e39aForeverAlts: Low-Alt Petty Cash Top-Up|r")
             local floorCopper = tonumber(ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.altGoldFloorCopper) or 0
-            GameTooltip:AddLine(string.format("Left-Click: Pre-fill mail to bring alt up to %s", ForeverAlts:FormatMoney(floorCopper, true)), 0.9, 0.9, 0.9)
+            local triggerPct = ForeverAlts.GetAltGoldTriggerPct and ForeverAlts:GetAltGoldTriggerPct() or 10
+            local triggerCopper = ForeverAlts.GetAltGoldTriggerCopper and ForeverAlts:GetAltGoldTriggerCopper(floorCopper) or math.floor(floorCopper * (triggerPct / 100))
+            GameTooltip:AddLine(string.format("Left-Click: Top up alts at/below %s (%d%%) back to %s",
+                ForeverAlts:FormatMoney(triggerCopper, true), triggerPct, ForeverAlts:FormatMoney(floorCopper, true)), 0.9, 0.9, 0.9)
             local lowAlts = ForeverAlts:GetLowAltTopUpList()
             local shownMax = math.min(#lowAlts, 8)
             for idx = 1, shownMax do
@@ -9696,7 +9699,7 @@ function ForeverAlts:InitMailAutoFillButton()
                 GameTooltip:AddLine(string.format("  * %s (Lvl %d): %s -> +%s",
                     a.name, a.level, ForeverAlts:FormatMoney(a.currentMoney, true), ForeverAlts:FormatMoney(a.deficit, true)), 0.9, 0.9, 0.9)
             end
-            GameTooltip:AddLine("|cffa9a08cConfigure via /falts topup <silver|off>|r", 0.7, 0.7, 0.7)
+            GameTooltip:AddLine("|cffa9a08cConfigure via /falts topup <Xg|Xs|pct N|off>|r", 0.7, 0.7, 0.7)
             GameTooltip:Show()
         end
         if s.SetBackdropColor then

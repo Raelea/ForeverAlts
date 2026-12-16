@@ -195,6 +195,8 @@ end
 do
     local ok = pcall(eventFrame.RegisterEvent, eventFrame, "BAG_UPDATE_DELAYED")
     if not ok then pcall(eventFrame.RegisterEvent, eventFrame, "BAG_UPDATE") end
+    pcall(eventFrame.RegisterEvent, eventFrame, "PLAYERBANKBAGSLOTS_CHANGED")
+    pcall(eventFrame.RegisterEvent, eventFrame, "BANK_TABS_CHANGED")
 end
 
 local invScanTimer = nil
@@ -450,8 +452,9 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
         ForeverAlts:UpdateWatchCounts()
         ForeverAlts:RequestRender()
 
-    elseif event == "PLAYERBANKSLOTS_CHANGED" then
-        ForeverAlts:ScheduleInventoryScan(true)
+    elseif event == "PLAYERBANKSLOTS_CHANGED" or event == "PLAYERBANKBAGSLOTS_CHANGED" or event == "BANK_TABS_CHANGED" then
+        ForeverAlts:ScheduleInventoryScan(ForeverAlts.isBankOpen == true or event == "PLAYERBANKSLOTS_CHANGED")
+        ForeverAlts:RequestRender()
 
     elseif event == "BAG_UPDATE_DELAYED" or event == "BAG_UPDATE" then
         ForeverAlts:ScheduleInventoryScan(ForeverAlts.isBankOpen == true)
@@ -590,7 +593,14 @@ local function SlashHandler(msg)
             ForeverAlts:SwitchTab(1)
         end
 
-    elseif cmd == "1" or cmd == "2" or cmd == "3" or cmd == "4" or cmd == "5" or cmd == "6" or cmd == "7" or cmd == "8" or cmd == "9" or cmd == "tab" then
+    elseif cmd == "bags" or cmd == "bag" then
+        ForeverAlts:CollectCurrentCharacter()
+        ForeverAlts:Toggle(true)
+        if ForeverAlts.SwitchTab then
+            ForeverAlts:SwitchTab(10)
+        end
+
+    elseif cmd == "1" or cmd == "2" or cmd == "3" or cmd == "4" or cmd == "5" or cmd == "6" or cmd == "7" or cmd == "8" or cmd == "9" or cmd == "10" or cmd == "tab" then
         local tabId = tonumber(cmd)
         if cmd == "tab" and arg and arg ~= "" then
             tabId = tonumber(arg)
@@ -598,7 +608,7 @@ local function SlashHandler(msg)
         if tabId == 9 then
             tabId = 8
         end
-        if tabId and tabId >= 1 and tabId <= 8 then
+        if tabId and (tabId == 10 or (tabId >= 1 and tabId <= 8)) then
             ForeverAlts:CollectCurrentCharacter()
             ForeverAlts:Toggle(true)
             if ForeverAlts.SwitchTab then
@@ -611,7 +621,7 @@ local function SlashHandler(msg)
                 ForeverAlts:Render()
             end
         else
-            ForeverAlts:Print("Usage: |cff00ff66/fa [1-8]|r (Switches to specified tab)")
+            ForeverAlts:Print("Usage: |cff00ff66/fa [1-8|10]|r (Switches to specified tab)")
         end
 
     elseif cmd == "next" then
@@ -1207,30 +1217,67 @@ local function SlashHandler(msg)
         if lowerArg == "" then
             local floorC = tonumber(ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.altGoldFloorCopper) or 0
             local reserveC = tonumber(ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.altGoldSenderReserveCopper) or 10000
+            local triggerPct = ForeverAlts.GetAltGoldTriggerPct and ForeverAlts:GetAltGoldTriggerPct() or 10
+            local triggerC = ForeverAlts.GetAltGoldTriggerCopper and ForeverAlts:GetAltGoldTriggerCopper(floorC) or math.floor(floorC * (triggerPct / 100))
             if floorC <= 0 then
-                ForeverAlts:Print("Petty Cash Top-Up: |cffffb033DISABLED|r. Usage: /falts topup <silver|fill|off>")
+                ForeverAlts:Print("Petty Cash Top-Up: |cffffb033DISABLED|r. Usage: /falts topup <Xg|Xs|pct N|fill|off>")
             else
                 local low = ForeverAlts:GetLowAltTopUpList()
-                ForeverAlts:Print(string.format("Petty Cash Top-Up: Floor %s (Sender reserve %s) · %d alts need gold.",
-                    ForeverAlts:FormatMoney(floorC, true), ForeverAlts:FormatMoney(reserveC, true), #low))
+                ForeverAlts:Print(string.format("Petty Cash Top-Up: Target %s · Trigger <= %s (%d%%) · Reserve %s · %d alts need gold.",
+                    ForeverAlts:FormatMoney(floorC, true), ForeverAlts:FormatMoney(triggerC, true), triggerPct, ForeverAlts:FormatMoney(reserveC, true), #low))
                 for _, entry in ipairs(low) do
                     DEFAULT_CHAT_FRAME:AddMessage(string.format("  * %s (Lvl %d): %s -> send +%s",
                         entry.name, entry.level, ForeverAlts:FormatMoney(entry.currentMoney, true), ForeverAlts:FormatMoney(entry.deficit, true)))
                 end
-                ForeverAlts:Print("Usage: |cff00ff66/falts topup <silver|fill|off>|r")
+                ForeverAlts:Print("Usage: |cff00ff66/falts topup <Xg|Xs|pct N|fill|off>|r")
             end
         elseif lowerArg == "off" or lowerArg == "disable" or lowerArg == "0" then
             ForeverAlts:SetAltGoldFloorCopper(0)
             ForeverAlts:Print("Petty Cash Top-Up: |cffffb033DISABLED|r.")
         elseif lowerArg == "fill" or lowerArg == "send" or lowerArg == "now" then
             ForeverAlts:FillSendMailGoldTopUp()
-        else
-            local silverVal = tonumber(trimmed)
-            if silverVal and silverVal > 0 then
-                local newFloor = ForeverAlts:SetAltGoldFloorCopper(math.floor(silverVal * 100))
-                ForeverAlts:Print(string.format("Petty Cash Top-Up floor set to %s.", ForeverAlts:FormatMoney(newFloor, true)))
+        elseif lowerArg:match("^pct%s+") or lowerArg:match("^threshold%s+") then
+            local rawPct = lowerArg:match("^%a+%s+(.-)$")
+            rawPct = rawPct and rawPct:gsub("%%$", "")
+            local pctVal = tonumber(rawPct)
+            if pctVal and pctVal >= 1 and pctVal <= 100 then
+                local newPct = ForeverAlts:SetAltGoldTriggerPct(pctVal)
+                local floorC = tonumber(ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.altGoldFloorCopper) or 0
+                local triggerC = ForeverAlts:GetAltGoldTriggerCopper(floorC)
+                ForeverAlts:Print(string.format("Petty Cash Top-Up trigger threshold set to %d%% (%s of %s).",
+                    newPct, ForeverAlts:FormatMoney(triggerC, true), ForeverAlts:FormatMoney(floorC, true)))
             else
-                ForeverAlts:Print("|cffff4444Usage: /falts topup <silver|fill|off>|r (e.g. /falts topup 50 for 50s)")
+                ForeverAlts:Print("|cffff4444Usage: /falts topup pct <1-100>|r (default: 10)")
+            end
+        else
+            local copperTarget = nil
+            local goldNum = lowerArg:match("^([%d%.]+)g$")
+            local silverNum = lowerArg:match("^([%d%.]+)s$")
+            if goldNum then
+                local gVal = tonumber(goldNum)
+                if gVal and gVal > 0 then
+                    copperTarget = math.floor(gVal * 10000 + 0.5)
+                end
+            elseif silverNum then
+                local sVal = tonumber(silverNum)
+                if sVal and sVal > 0 then
+                    copperTarget = math.floor(sVal * 100 + 0.5)
+                end
+            else
+                local silverVal = tonumber(trimmed)
+                if silverVal and silverVal > 0 then
+                    copperTarget = math.floor(silverVal * 100 + 0.5)
+                end
+            end
+
+            if copperTarget and copperTarget > 0 then
+                local newFloor = ForeverAlts:SetAltGoldFloorCopper(copperTarget)
+                local triggerPct = ForeverAlts:GetAltGoldTriggerPct()
+                local triggerC = ForeverAlts:GetAltGoldTriggerCopper(newFloor)
+                ForeverAlts:Print(string.format("Petty Cash Top-Up target set to %s (triggers when alt <= %s, %d%%).",
+                    ForeverAlts:FormatMoney(newFloor, true), ForeverAlts:FormatMoney(triggerC, true), triggerPct))
+            else
+                ForeverAlts:Print("|cffff4444Usage: /falts topup <Xg|Xs|pct N|fill|off>|r (e.g. /falts topup 2g or /falts topup 50s)")
             end
         end
 

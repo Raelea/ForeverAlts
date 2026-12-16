@@ -32,21 +32,28 @@ end
 -- ----------------------------------------------------------------------------
 local addonVersion = (C_AddOns and C_AddOns.GetAddOnMetadata and (C_AddOns.GetAddOnMetadata("ForeverAlts", "Version") or C_AddOns.GetAddOnMetadata("clialts", "Version") or C_AddOns.GetAddOnMetadata(addonName or "ForeverAlts", "Version")))
     or (GetAddOnMetadata and (GetAddOnMetadata("ForeverAlts", "Version") or GetAddOnMetadata("clialts", "Version") or GetAddOnMetadata(addonName or "ForeverAlts", "Version")))
-    or "1.4.4"
+    or "1.4.5"
 ForeverAlts.VERSION = addonVersion
 ForeverAlts = CLIAlts
 
 function ForeverAlts:PrintVersion()
-    local ver = tostring(self.VERSION or "1.4.4")
+    local ver = tostring(self.VERSION or "1.4.5")
     self:Print(string.format("ForeverAlts Version: |cff00ff66v%s|r (CurseForge Project #1747176)", ver))
     return ver
 end
 ForeverAlts.WHATS_NEW_MAX_VERSIONS = 4
 ForeverAlts.WHATS_NEW = {
-    version = "1.4.4",
-    title = "What's New in ForeverAlts v1.4.4",
+    version = "1.4.5",
+    title = "What's New in ForeverAlts v1.4.5",
     maxVersions = 4,
     versions = {
+        {
+            version = "1.4.5",
+            date = "2026-12-17",
+            highlights = {
+                "Petty Cash Top-Up 10% Threshold: Tops alts up to X gold/silver, then stays quiet until they drop to <= 10% of X. Supports gold/silver targets and custom trigger % via /falts topup <Xg|Xs|pct N|fill|off>.",
+            },
+        },
         {
             version = "1.4.4",
             date = "2026-12-16",
@@ -102,7 +109,7 @@ function ForeverAlts:GetWhatsNewVersions(maxVersions)
 
     if type(info.highlights) == "table" and #info.highlights > 0 then
         table.insert(result, {
-            version = tostring(info.version or self.VERSION or "1.4.4"),
+            version = tostring(info.version or self.VERSION or "1.4.5"),
             highlights = info.highlights,
         })
     end
@@ -495,6 +502,9 @@ function ForeverAlts:InitDB()
     if ForeverAltsDB.settings.overviewMode ~= "table" and ForeverAltsDB.settings.overviewMode ~= "gauges" then
         ForeverAltsDB.settings.overviewMode = "gauges"
     end
+    if ForeverAltsDB.settings.bagBankMode ~= "bags" and ForeverAltsDB.settings.bagBankMode ~= "tabs" then
+        ForeverAltsDB.settings.bagBankMode = (C_Bank and C_Bank.FetchPurchasedBankTabIDs) and "tabs" or "bags"
+    end
     ForeverAltsDB.settings.wellRestedRank = tonumber(ForeverAltsDB.settings.wellRestedRank) or 0
     ForeverAltsDB.settings.alerts = ForeverAltsDB.settings.alerts or {}
     if ForeverAltsDB.settings.alerts.cooldowns == nil then ForeverAltsDB.settings.alerts.cooldowns = true end
@@ -529,6 +539,7 @@ function ForeverAlts:InitDB()
     if ForeverAltsDB.settings.mailProfitGuard == nil then ForeverAltsDB.settings.mailProfitGuard = true end
     if ForeverAltsDB.settings.altGoldFloorCopper == nil then ForeverAltsDB.settings.altGoldFloorCopper = 5000 end
     if ForeverAltsDB.settings.altGoldSenderReserveCopper == nil then ForeverAltsDB.settings.altGoldSenderReserveCopper = 10000 end
+    if ForeverAltsDB.settings.altGoldTriggerPct == nil then ForeverAltsDB.settings.altGoldTriggerPct = 10 end
     if ForeverAltsDB.settings.showWhatsNewPopup == nil then ForeverAltsDB.settings.showWhatsNewPopup = true end
     if ForeverAltsDB.settings.fontSize == nil or ForeverAltsDB.settings.fontSize == 15 then ForeverAltsDB.settings.fontSize = 18 end
     ForeverAltsDB.settings.legacyUI = nil
@@ -733,6 +744,42 @@ function ForeverAlts:SetAltGoldFloorCopper(copper)
     local val = math.floor(tonumber(copper) or 0)
     if val < 0 then val = 0 end
     ForeverAltsDB.settings.altGoldFloorCopper = val
+    if self.UpdateMailAutoFillButton then
+        self:UpdateMailAutoFillButton()
+    end
+    if self.UpdateSettingsDialog then
+        self:UpdateSettingsDialog()
+    end
+    if self.RequestRender then
+        self:RequestRender()
+    end
+    return val
+end
+
+function ForeverAlts:GetAltGoldTriggerPct()
+    local pct = tonumber(ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.altGoldTriggerPct) or 10
+    if pct < 1 then pct = 1 end
+    if pct > 100 then pct = 100 end
+    return pct
+end
+
+function ForeverAlts:GetAltGoldTriggerCopper(floorCopper)
+    local target = tonumber(floorCopper)
+    if target == nil then
+        target = tonumber(ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.altGoldFloorCopper) or 0
+    end
+    if target <= 0 then return 0 end
+    return math.floor(target * (self:GetAltGoldTriggerPct() / 100))
+end
+
+function ForeverAlts:SetAltGoldTriggerPct(pct)
+    if not ForeverAltsDB or not ForeverAltsDB.settings then
+        self:InitDB()
+    end
+    local val = tonumber(pct) or 10
+    if val < 1 then val = 1 end
+    if val > 100 then val = 100 end
+    ForeverAltsDB.settings.altGoldTriggerPct = val
     if self.UpdateMailAutoFillButton then
         self:UpdateMailAutoFillButton()
     end
@@ -1376,6 +1423,488 @@ function ForeverAlts:GetCharacterBankContainerIDs()
     return validIDs, true
 end
 
+function ForeverAlts:GetNumFreeContainerSlots(bagID)
+    if C_Container and C_Container.GetContainerNumFreeSlots then
+        local ok, free, bagType = pcall(C_Container.GetContainerNumFreeSlots, bagID)
+        if ok and type(free) == "number" then
+            return free, bagType
+        end
+    elseif GetContainerNumFreeSlots then
+        local ok, free, bagType = pcall(GetContainerNumFreeSlots, bagID)
+        if ok and type(free) == "number" then
+            return free, bagType
+        end
+    end
+    return nil, nil
+end
+
+function ForeverAlts:GetContainerBagInfo(bagID)
+    local backpackID = (Enum and Enum.BagIndex and Enum.BagIndex.Backpack) or 0
+    if bagID == backpackID then
+        return "Backpack", nil, nil
+    end
+
+    local name = nil
+    if C_Container and C_Container.GetBagName then
+        local ok, n = pcall(C_Container.GetBagName, bagID)
+        if ok and type(n) == "string" and n ~= "" then
+            name = n
+        end
+    elseif GetBagName then
+        local ok, n = pcall(GetBagName, bagID)
+        if ok and type(n) == "string" and n ~= "" then
+            name = n
+        end
+    end
+
+    local invSlot = nil
+    if C_Container and C_Container.ContainerIDToInventoryID then
+        local ok, slot = pcall(C_Container.ContainerIDToInventoryID, bagID)
+        if ok and type(slot) == "number" then
+            invSlot = slot
+        end
+    elseif ContainerIDToInventoryID then
+        local ok, slot = pcall(ContainerIDToInventoryID, bagID)
+        if ok and type(slot) == "number" then
+            invSlot = slot
+        end
+    end
+
+    local link = nil
+    if invSlot and GetInventoryItemLink then
+        local ok, l = pcall(GetInventoryItemLink, "player", invSlot)
+        if ok and type(l) == "string" and l ~= "" then
+            link = l
+        end
+    end
+
+    local itemID = nil
+    if invSlot and GetInventoryItemID then
+        local ok, id = pcall(GetInventoryItemID, "player", invSlot)
+        if ok and type(id) == "number" then
+            itemID = id
+        end
+    end
+    if not itemID and link then
+        itemID = tonumber(link:match("item:(%d+)"))
+    end
+
+    return name, itemID, link
+end
+
+local function CountContainerUsedSlots(self, bagID, numSlots)
+    if not numSlots or numSlots <= 0 then
+        return 0
+    end
+    local free = self:GetNumFreeContainerSlots(bagID)
+    if type(free) == "number" then
+        return math.max(0, math.min(numSlots, numSlots - free))
+    end
+    local used = 0
+    for slot = 1, numSlots do
+        local itemID = self:GetContainerItemData(bagID, slot)
+        if itemID then
+            used = used + 1
+        end
+    end
+    return used
+end
+
+function ForeverAlts:CollectBagMetadata(existingBags, forceScanBank)
+    local prev = type(existingBags) == "table" and existingBags or {}
+    local result = {
+        carried = prev.carried,
+        carriedTotal = prev.carriedTotal or 0,
+        carriedUsed = prev.carriedUsed or 0,
+        carriedEmptySlots = prev.carriedEmptySlots or 0,
+        smallestCarriedBag = prev.smallestCarriedBag,
+        bankScanned = (prev.bankScanned == true),
+        bankLastScan = prev.bankLastScan,
+        bankBags = prev.bankBags,
+        bankBagsTotal = prev.bankBagsTotal or 0,
+        bankBagsUsed = prev.bankBagsUsed or 0,
+        bankBagsEmptySlots = prev.bankBagsEmptySlots or 0,
+        bankTabs = prev.bankTabs,
+        bankTabsTotal = prev.bankTabsTotal or 0,
+        bankTabsUsed = prev.bankTabsUsed or 0,
+        bankTabsPurchased = prev.bankTabsPurchased or 0,
+        lastScan = prev.lastScan,
+    }
+
+    local isBankOpen
+    if forceScanBank ~= nil then
+        isBankOpen = (forceScanBank == true)
+    else
+        isBankOpen = (self.isBankOpen == true)
+    end
+
+    -- 1. Scan equipped carried bags (Backpack + 4 bag slots + Reagent bag slot)
+    local newCarried = {}
+    local carriedTotal = 0
+    local carriedUsed = 0
+    local carriedEmpty = 0
+    local smallestCarried = nil
+    local firstBag, lastBag = self:GetCarriedBagBounds()
+    local reagentID = (Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag) or 5
+    local carriedOK = pcall(function()
+        for bag = firstBag, lastBag do
+            local size = self:GetNumContainerSlots(bag) or 0
+            if size < 0 then size = 0 end
+            local used = CountContainerUsedSlots(self, bag, size)
+            local name, itemID, link = self:GetContainerBagInfo(bag)
+            local tag
+            if bag == firstBag then
+                tag = "BP"
+            elseif bag == reagentID and bag > 4 then
+                tag = "R"
+            else
+                tag = tostring(bag)
+            end
+            if size <= 0 then
+                name = (tag == "R") and "Empty Reagent Bag Slot" or "Empty Bag Slot"
+                if bag ~= firstBag then
+                    carriedEmpty = carriedEmpty + 1
+                end
+            else
+                if not name or name == "" then
+                    name = (tag == "BP") and "Backpack" or ("Bag " .. tag)
+                end
+                if bag ~= firstBag and (smallestCarried == nil or size < smallestCarried) then
+                    smallestCarried = size
+                end
+            end
+            carriedTotal = carriedTotal + size
+            carriedUsed = carriedUsed + used
+            table.insert(newCarried, {
+                bagID = bag,
+                tag = tag,
+                name = name,
+                size = size,
+                used = used,
+                itemID = itemID,
+                link = link,
+            })
+        end
+    end)
+    if carriedOK and #newCarried > 0 then
+        result.carried = newCarried
+        result.carriedTotal = carriedTotal
+        result.carriedUsed = carriedUsed
+        result.carriedEmptySlots = carriedEmpty
+        result.smallestCarriedBag = smallestCarried
+    end
+
+    -- 2. Scan bank storage only while bank frame is open
+    if isBankOpen then
+        local tabsValid = false
+        local newTabs = {}
+        local tabsTotal = 0
+        local tabsUsed = 0
+        local tabsPurchased = 0
+
+        local tabOK = pcall(function()
+            local bankIDs, valid = self:GetCharacterBankContainerIDs()
+            if not valid or type(bankIDs) ~= "table" then
+                return
+            end
+            tabsValid = true
+            local tabNames = {}
+            if C_Bank and C_Bank.FetchPurchasedBankTabData and Enum and Enum.BankType and Enum.BankType.Character ~= nil then
+                local okData, tabData = pcall(C_Bank.FetchPurchasedBankTabData, Enum.BankType.Character)
+                if okData and type(tabData) == "table" then
+                    for idx, info in ipairs(tabData) do
+                        if type(info) == "table" then
+                            local key = info.ID or idx
+                            if type(info.name) == "string" and info.name ~= "" then
+                                tabNames[key] = info.name
+                            end
+                        end
+                    end
+                end
+            end
+            for i, bagID in ipairs(bankIDs) do
+                local size = self:GetNumContainerSlots(bagID) or 0
+                if size < 0 then size = 0 end
+                local used = CountContainerUsedSlots(self, bagID, size)
+                local tName = tabNames[bagID] or tabNames[i] or ("Character Bank Tab " .. i)
+                tabsTotal = tabsTotal + size
+                tabsUsed = tabsUsed + used
+                tabsPurchased = tabsPurchased + 1
+                table.insert(newTabs, {
+                    bagID = bagID,
+                    tag = "T" .. i,
+                    name = tName,
+                    size = size,
+                    used = used,
+                    locked = false,
+                })
+            end
+            local maxTabs = math.min(9, math.max(#bankIDs + 1, 6))
+            for i = #bankIDs + 1, maxTabs do
+                table.insert(newTabs, {
+                    tag = "T" .. i,
+                    name = "Unpurchased Bank Tab",
+                    size = 0,
+                    used = 0,
+                    locked = true,
+                })
+            end
+        end)
+        if tabOK and tabsValid and #newTabs > 0 then
+            result.bankTabs = newTabs
+            result.bankTabsTotal = tabsTotal
+            result.bankTabsUsed = tabsUsed
+            result.bankTabsPurchased = tabsPurchased
+        end
+
+        local classicBankOK = false
+        local newBankBags = {}
+        local bankBagsTotal = 0
+        local bankBagsUsed = 0
+        local bankBagsEmpty = 0
+
+        local bagBankOK = pcall(function()
+            local bankContainer = BANK_CONTAINER or -1
+            local baseSize = self:GetNumContainerSlots(bankContainer) or 0
+            if baseSize < 0 then baseSize = 0 end
+            local okSlots, nSlots = false, nil
+            if GetNumBankSlots then
+                okSlots, nSlots = pcall(GetNumBankSlots)
+            end
+            if baseSize > 0 or (okSlots and type(nSlots) == "number" and nSlots >= 0 and not tabsValid) then
+                classicBankOK = true
+                local purchased = (okSlots and type(nSlots) == "number" and nSlots) or 0
+                local baseUsed = CountContainerUsedSlots(self, bankContainer, baseSize)
+                bankBagsTotal = bankBagsTotal + baseSize
+                bankBagsUsed = bankBagsUsed + baseUsed
+                table.insert(newBankBags, {
+                    bagID = bankContainer,
+                    tag = "Base",
+                    name = "Bank Vault",
+                    size = baseSize,
+                    used = baseUsed,
+                    isBase = true,
+                    locked = false,
+                })
+                local maxBankBagSlots = NUM_BANKBAGSLOTS or 6
+                for i = 1, maxBankBagSlots do
+                    local bagID = (Enum and Enum.BagIndex and Enum.BagIndex["BankBag_" .. i]) or ((NUM_BAG_SLOTS or 4) + i)
+                    if i <= purchased then
+                        local size = self:GetNumContainerSlots(bagID) or 0
+                        if size < 0 then size = 0 end
+                        local used = CountContainerUsedSlots(self, bagID, size)
+                        local name, itemID, link = self:GetContainerBagInfo(bagID)
+                        if size <= 0 then
+                            bankBagsEmpty = bankBagsEmpty + 1
+                            name = "Empty Bank Bag Slot"
+                        elseif not name or name == "" then
+                            name = "Bank Bag " .. i
+                        end
+                        bankBagsTotal = bankBagsTotal + size
+                        bankBagsUsed = bankBagsUsed + used
+                        table.insert(newBankBags, {
+                            bagID = bagID,
+                            tag = "B" .. i,
+                            name = name,
+                            size = size,
+                            used = used,
+                            itemID = itemID,
+                            link = link,
+                            locked = false,
+                        })
+                    else
+                        table.insert(newBankBags, {
+                            bagID = bagID,
+                            tag = "B" .. i,
+                            name = "Locked Bank Bag Slot",
+                            size = 0,
+                            used = 0,
+                            locked = true,
+                        })
+                    end
+                end
+            end
+        end)
+        if bagBankOK and classicBankOK and #newBankBags > 0 then
+            result.bankBags = newBankBags
+            result.bankBagsTotal = bankBagsTotal
+            result.bankBagsUsed = bankBagsUsed
+            result.bankBagsEmptySlots = bankBagsEmpty
+        end
+
+        if (tabOK and tabsValid) or (bagBankOK and classicBankOK) then
+            result.bankScanned = true
+            result.bankLastScan = time()
+        end
+    end
+
+    result.lastScan = time()
+    return result
+end
+
+function ForeverAlts:GetBagBankMode()
+    local mode = ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.bagBankMode
+    if mode == "bags" or mode == "tabs" then
+        return mode
+    end
+    return (C_Bank and C_Bank.FetchPurchasedBankTabIDs) and "tabs" or "bags"
+end
+
+function ForeverAlts:SetBagBankMode(mode)
+    if mode ~= "bags" and mode ~= "tabs" then
+        return self:GetBagBankMode()
+    end
+    if ForeverAltsDB and ForeverAltsDB.settings then
+        ForeverAltsDB.settings.bagBankMode = mode
+    end
+    return mode
+end
+
+function ForeverAlts:ToggleBagBankMode()
+    local nextMode = (self:GetBagBankMode() == "tabs") and "bags" or "tabs"
+    return self:SetBagBankMode(nextMode)
+end
+
+function ForeverAlts:GetCharacterBagSummary(char, bankMode)
+    local mode = (bankMode == "bags" or bankMode == "tabs") and bankMode or self:GetBagBankMode()
+    local b = char and char.bags
+    local carried = (b and type(b.carried) == "table") and b.carried or {}
+    local scanned = (#carried > 0)
+
+    local carriedTotal = 0
+    local carriedUsed = 0
+    local carriedEmpty = 0
+    local smallestBag = nil
+    local hasSmallBag = false
+
+    for i, slot in ipairs(carried) do
+        local size = slot.size or 0
+        local used = slot.used or 0
+        local isBackpack = (slot.tag == "BP") or (slot.bagID == 0) or (i == 1 and slot.tag == nil)
+        carriedTotal = carriedTotal + size
+        carriedUsed = carriedUsed + used
+        if not isBackpack then
+            if size == 0 then
+                carriedEmpty = carriedEmpty + 1
+            else
+                if smallestBag == nil or size < smallestBag then
+                    smallestBag = size
+                end
+                if size < 10 then
+                    hasSmallBag = true
+                end
+            end
+        end
+    end
+
+    local altBankHasTabs = (b and type(b.bankTabs) == "table" and #b.bankTabs > 0) or false
+    local altBankHasBags = (b and type(b.bankBags) == "table" and #b.bankBags > 0) or false
+    local bankSlots = {}
+    if mode == "tabs" and altBankHasTabs then
+        bankSlots = b.bankTabs
+    elseif mode == "bags" and altBankHasBags then
+        bankSlots = b.bankBags
+    end
+
+    local bankScanned = ((b and b.bankScanned == true) or (char and char.bankScanned == true)) or false
+    local bankTotal = 0
+    local bankUsed = 0
+    local bankEmpty = 0
+
+    local metricSlots = bankSlots
+    if #metricSlots == 0 then
+        if altBankHasTabs then
+            metricSlots = b.bankTabs
+        elseif altBankHasBags then
+            metricSlots = b.bankBags
+        end
+    end
+    for _, slot in ipairs(metricSlots) do
+        if not slot.locked then
+            local size = slot.size or 0
+            local used = slot.used or 0
+            bankTotal = bankTotal + size
+            bankUsed = bankUsed + used
+            if not slot.isBase and size == 0 then
+                bankEmpty = bankEmpty + 1
+            end
+        end
+    end
+
+    return {
+        scanned = scanned,
+        carried = carried,
+        carriedTotal = carriedTotal,
+        carriedUsed = carriedUsed,
+        carriedEmptySlots = carriedEmpty,
+        smallestBag = smallestBag,
+        hasSmallBag = hasSmallBag,
+        bankScanned = bankScanned,
+        bankMode = mode,
+        bankSlots = bankSlots,
+        altBankHasTabs = altBankHasTabs,
+        altBankHasBags = altBankHasBags,
+        bankTotal = bankTotal,
+        bankUsed = bankUsed,
+        bankEmptySlots = bankEmpty,
+        emptyBagSlots = carriedEmpty + bankEmpty,
+    }
+end
+
+function ForeverAlts:GetRosterBagMetrics(chars, bankMode)
+    local list = chars or (self.GetCharactersList and self:GetCharactersList()) or {}
+    local mode = (bankMode == "bags" or bankMode == "tabs") and bankMode or self:GetBagBankMode()
+    local totalAlts = #list
+    local totalCarried = 0
+    local totalCarriedUsed = 0
+    local totalBank = 0
+    local totalBankUsed = 0
+    local scannedBanks = 0
+    local scannedCarried = 0
+    local emptyBagSlots = 0
+    local altsMissingBags = 0
+    local smallestBagSize = nil
+    local smallestBagOwner = nil
+
+    for _, char in ipairs(list) do
+        local s = self:GetCharacterBagSummary(char, mode)
+        if s.scanned then
+            scannedCarried = scannedCarried + 1
+            totalCarried = totalCarried + s.carriedTotal
+            totalCarriedUsed = totalCarriedUsed + s.carriedUsed
+        end
+        if s.bankScanned then
+            scannedBanks = scannedBanks + 1
+            totalBank = totalBank + s.bankTotal
+            totalBankUsed = totalBankUsed + s.bankUsed
+        end
+        emptyBagSlots = emptyBagSlots + s.emptyBagSlots
+        if s.emptyBagSlots > 0 then
+            altsMissingBags = altsMissingBags + 1
+        end
+        if s.smallestBag and (smallestBagSize == nil or s.smallestBag < smallestBagSize) then
+            smallestBagSize = s.smallestBag
+            smallestBagOwner = char.name or char.fullName
+        end
+    end
+
+    local denom = (scannedCarried > 0) and scannedCarried or math.max(1, totalAlts)
+    return {
+        totalAlts = totalAlts,
+        scannedCarried = scannedCarried,
+        totalCarried = totalCarried,
+        totalCarriedUsed = totalCarriedUsed,
+        avgCarried = math.floor((totalCarried / denom) + 0.5),
+        totalBank = totalBank,
+        totalBankUsed = totalBankUsed,
+        scannedBanks = scannedBanks,
+        emptyBagSlots = emptyBagSlots,
+        altsMissingBags = altsMissingBags,
+        smallestBagSize = smallestBagSize,
+        smallestBagOwner = smallestBagOwner,
+    }
+end
+
 function ForeverAlts:CollectInventory(existingInventory, forceScanBank)
     local inventory = {}
     local isBankOpen = forceScanBank
@@ -1456,14 +1985,17 @@ function ForeverAlts:ScanCurrentInventory(scanBank)
 
     local inv, wasBankScanned = self:CollectInventory(char.inventory, scanBank)
     char.inventory = inv
-    if wasBankScanned then
+    local bagMeta = self:CollectBagMetadata(char.bags, scanBank)
+    char.bags = bagMeta
+    if wasBankScanned or (bagMeta and bagMeta.bankScanned) then
         char.bankScanned = true
-        char.bankLastScan = time()
+        char.bankLastScan = (bagMeta and bagMeta.bankLastScan) or time()
     end
 
     if cachedCurrentChar and cachedCurrentChar ~= char then
         cachedCurrentChar.inventory = char.inventory
-        if wasBankScanned then
+        cachedCurrentChar.bags = char.bags
+        if wasBankScanned or (bagMeta and bagMeta.bankScanned) then
             cachedCurrentChar.bankScanned = true
             cachedCurrentChar.bankLastScan = char.bankLastScan
         end
@@ -1805,6 +2337,7 @@ function ForeverAlts:CollectCurrentCharacter(isLogout, force, reason)
         wellRestedRank = (existing and existing.wellRestedRank) or (cachedCurrentChar and cachedCurrentChar.wellRestedRank),
         legacyPoints = (existing and existing.legacyPoints) or (cachedCurrentChar and cachedCurrentChar.legacyPoints),
         inventory = (existing and existing.inventory) or {},
+        bags = (existing and existing.bags) or (cachedCurrentChar and cachedCurrentChar.bags),
         dungeonQuests = (existing and existing.dungeonQuests) or {},
         activeQuests = (existing and existing.activeQuests) or {},
         bankScanned = (existing and existing.bankScanned) or false,
@@ -1842,6 +2375,7 @@ function ForeverAlts:CollectCurrentCharacter(isLogout, force, reason)
         charData.lockouts = CollectCharacterField(self, charKey, "CollectLockouts", charData.lockouts)
         charData.watchlistCounts = CollectCharacterField(self, charKey, "CollectWatchlistCounts", charData.watchlistCounts)
         charData.inventory = CollectCharacterField(self, charKey, "CollectInventory", charData.inventory)
+        charData.bags = CollectCharacterField(self, charKey, "CollectBagMetadata", charData.bags)
         charData.dungeonQuests = CollectCharacterField(self, charKey, "CollectDungeonQuests", charData.dungeonQuests)
         charData.activeQuests = CollectCharacterField(self, charKey, "CollectActiveDungeonQuests", charData.activeQuests)
     end
@@ -5688,17 +6222,27 @@ function ForeverAlts:GetMaterialDestination(itemIdentifier, itemEquipLoc, itemCl
     if not destChar and classID == 7 then
         category = "Trade Goods"
         if subclassID == 5 then
-            category = "Cloth"
+            local lowerName = itemName and itemName:lower() or ""
+            local isTailoringSupply = (itemID == 2320 or itemID == 2321 or itemID == 4291 or itemID == 8343 or itemID == 14341 or itemID == 38426)
+                or (itemID == 2324 or itemID == 2325 or itemID == 2604 or itemID == 2605 or itemID == 4340 or itemID == 4341 or itemID == 4342 or itemID == 6260 or itemID == 6261 or itemID == 10290)
+                or lowerName:find("thread", 1, true) ~= nil
+                or lowerName:find(" dye", 1, true) ~= nil
+                or lowerName == "bleach"
+
+            category = isTailoringSupply and "Tailoring Supply" or "Cloth"
             destChar = self:FindExplicitStreamRecipient("cloth")
                 or self:FindBestCrafterForTrade("Tailoring", "Tailor", "cloth")
             if destChar then
                 targetReason = "Tailoring"
-            else
-                -- Check if an alt has First Aid explicitly enabled to receive cloth
+            elseif not isTailoringSupply then
+                -- Check if an alt has First Aid explicitly enabled to receive cloth (never vendor threads/dyes)
                 destChar = self:FindBestCrafterForTrade("First Aid", "First Aid")
                 if destChar then
                     targetReason = "First Aid"
                 end
+            else
+                -- Keep vendor threads/dyes in bags when no Tailor recipient exists
+                return nil
             end
         elseif subclassID == 9 then
             category = "Herb"
@@ -6288,6 +6832,7 @@ function ForeverAlts:GetLowAltTopUpList()
     if floorCopper <= 0 then
         return list
     end
+    local triggerCopper = self:GetAltGoldTriggerCopper(floorCopper)
 
     local reserveCopper = tonumber(ForeverAltsDB.settings.altGoldSenderReserveCopper) or 10000
     local postage = self.MAIL_POSTAGE_COPPER or 30
@@ -6325,8 +6870,9 @@ function ForeverAlts:GetLowAltTopUpList()
                         and (time() - (tonumber(c.pendingGoldSentAt) or 0)) > (30 * 86400) then
                         transit = 0
                     end
-                    local deficit = floorCopper - (altMoney + transit)
-                    if deficit >= 100 and (senderMoney - deficit - postage) >= reserveCopper then
+                    local effectiveMoney = altMoney + transit
+                    local deficit = floorCopper - effectiveMoney
+                    if effectiveMoney <= triggerCopper and deficit >= 100 and (senderMoney - deficit - postage) >= reserveCopper then
                         table.insert(list, {
                             key = k,
                             name = dispName,
@@ -6335,6 +6881,8 @@ function ForeverAlts:GetLowAltTopUpList()
                             currentMoney = altMoney,
                             inTransit = transit,
                             deficit = deficit,
+                            targetCopper = floorCopper,
+                            triggerCopper = triggerCopper,
                         })
                     end
                 end
@@ -6386,9 +6934,12 @@ function ForeverAlts:FillSendMailGoldTopUp(targetAltKey, isSimulated)
     if #list == 0 then
         local floorCopper = tonumber(ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.altGoldFloorCopper) or 0
         if floorCopper <= 0 then
-            self:Print("|cff57d6e8[Mail Router]|r Petty cash top-up is disabled (/falts topup 50 to enable).")
+            self:Print("|cff57d6e8[Mail Router]|r Petty cash top-up is disabled (/falts topup 1g or /falts topup 50s to enable).")
         else
-            self:Print("|cff57d6e8[Mail Router]|r No same-faction alts need a petty cash top-up (or sender is below gold reserve).")
+            local triggerPct = self:GetAltGoldTriggerPct()
+            local triggerCopper = self:GetAltGoldTriggerCopper(floorCopper)
+            self:Print(string.format("|cff57d6e8[Mail Router]|r No same-faction alts are at/below %s (%d%% of %s) (or sender is below gold reserve).",
+                self:FormatMoney(triggerCopper, true), triggerPct, self:FormatMoney(floorCopper, true)))
         end
         if self.UpdateMailAutoFillButton then self:UpdateMailAutoFillButton() end
         return false, "No alts need top-up"

@@ -5,6 +5,14 @@ All notable changes to **ForeverAlts** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.5] - 2026-12-17
+
+### Changed
+- **Petty Cash Top-Up 10% Hysteresis Threshold (`altGoldTriggerPct`)**: Same-faction alts are now topped all the way up to your target `X`, and are not nagged again until their effective gold (`on-hand + pendingGoldInTransit`) drops to `<= 10%` of `X` (configurable `1–100%`). Updated the `[ TOP UP (N) ]` tooltip to display both the active trigger threshold and target `X`.
+
+### Added
+- **Gold/Silver & Threshold Slash Syntax**: `/falts topup <Xg|Xs|pct N|fill|off>` now supports gold targets (e.g. `/falts topup 2g`, `/falts topup 1.5g`), silver targets (`50s` or bare `75`), and trigger percentage (`pct 15` / `threshold 15`), with expanded unit tests covering the 10% boundary and gold/silver parsing.
+
 ## [1.4.4] - 2026-12-16
 
 ### Added

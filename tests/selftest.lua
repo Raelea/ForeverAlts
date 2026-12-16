@@ -5189,16 +5189,16 @@ function ForeverAlts:RunSelfTest()
 
         -- 42b. Returning account on updated version: shows once
         ForeverAltsDB.settings.tourDone = true
-        ForeverAltsDB.settings.lastSeenVersion = "1.4.3"
+        ForeverAltsDB.settings.lastSeenVersion = "1.4.4"
         Assert(self:ShouldShowWhatsNewPopup() == true,
-            "WhatsNew: Triggers once when account upgrades from 1.4.3 to current version")
+            "WhatsNew: Triggers once when account upgrades from 1.4.4 to current version")
 
         local versionsAll = self:GetWhatsNewVersions()
         Assert(#versionsAll >= 2 and #versionsAll <= (self.WHATS_NEW_MAX_VERSIONS or 4)
-            and versionsAll[1].version == "1.4.4",
+            and versionsAll[1].version == "1.4.5",
             "WhatsNew: GetWhatsNewVersions returns latest N versions capped by WHATS_NEW_MAX_VERSIONS")
         local versionsCap2 = self:GetWhatsNewVersions(2)
-        Assert(#versionsCap2 == 2 and versionsCap2[1].version == "1.4.4" and versionsCap2[2].version == "1.4.3",
+        Assert(#versionsCap2 == 2 and versionsCap2[1].version == "1.4.5" and versionsCap2[2].version == "1.4.4",
             "WhatsNew: GetWhatsNewVersions(2) caps history to 2 versions")
 
         local shownOk = self:ShowWhatsNewPopup()
@@ -5208,9 +5208,9 @@ function ForeverAlts:RunSelfTest()
         Assert(wnPopup.scrollFrame ~= nil and wnPopup.scrollContent ~= nil,
             "WhatsNew: Popup uses scrollable container for multi-version history")
         local wnText = wnPopup and wnPopup.body and wnPopup.body:GetText() or ""
-        Assert(wnText:find("v1%.4%.4") ~= nil and wnText:find("v1%.4%.3") ~= nil
-            and wnText:find("v1%.4%.2") ~= nil and wnText:find("v1%.4%.1") ~= nil,
-            "WhatsNew: Renders history divided by version headers (v1.4.4 through v1.4.1)")
+        Assert(wnText:find("v1%.4%.5") ~= nil and wnText:find("v1%.4%.4") ~= nil
+            and wnText:find("v1%.4%.3") ~= nil and wnText:find("v1%.4%.2") ~= nil,
+            "WhatsNew: Renders history divided by version headers (v1.4.5 through v1.4.2)")
         Assert(tostring(ForeverAltsDB.settings.lastSeenVersion) == tostring(self.VERSION),
             "WhatsNew: Marks lastSeenVersion account-wide when displayed")
 
@@ -5262,6 +5262,7 @@ function ForeverAlts:RunSelfTest()
                 mailProfitGuard = true,
                 altGoldFloorCopper = 5000,
                 altGoldSenderReserveCopper = 10000,
+                altGoldTriggerPct = 10,
                 showMailAutoFillButton = true,
                 ignoredMailItems = {},
             },
@@ -5281,8 +5282,14 @@ function ForeverAlts:RunSelfTest()
                 ["SkinnerAlt-Forever"] = {
                     name = "SkinnerAlt", fullName = "SkinnerAlt-Forever",
                     faction = "Alliance", classFile = "HUNTER", level = 22,
-                    money = 1200, -- 12s (needs +38s to reach 50s floor)
+                    money = 1200, -- 12s (above 10% trigger of 5s for 50s target, so NOT nagged)
                     professions = { primary = { { name = "Leatherworking", rank = 120 } } },
+                },
+                ["LowAlt-Forever"] = {
+                    name = "LowAlt", fullName = "LowAlt-Forever",
+                    faction = "Alliance", classFile = "WARLOCK", level = 18,
+                    money = 500, -- 5s (exact 10% trigger boundary for 50s target -> +45s)
+                    professions = { primary = {} },
                 },
                 ["HerbAlt-Forever"] = {
                     name = "HerbAlt", fullName = "HerbAlt-Forever",
@@ -5388,14 +5395,14 @@ function ForeverAlts:RunSelfTest()
         Assert(sumFlush.byRecipient["SkinnerAlt"] ~= nil and sumFlush.byRecipient["SkinnerAlt"].items[1].itemID == 2318,
             "MailEconomy: Shift-flush routes Light Leather to SkinnerAlt")
 
-        -- 43c. Low-Alt Petty Cash Top-Up list, faction filter, reserve guard & pre-fill
+        -- 43c. Low-Alt Petty Cash Top-Up list, 10% hysteresis threshold, faction filter, reserve guard & pre-fill
         local lowList = self:GetLowAltTopUpList()
         Assert(#lowList == 2,
-            "TopUp: Finds 2 same-faction alts below 50s floor (excludes MinerAlt 80s and HordeAlt)")
+            "TopUp: Finds 2 same-faction alts at/below 10% trigger (5s of 50s target); excludes SkinnerAlt 12s, MinerAlt 80s, and HordeAlt")
         Assert(lowList[1].name == "HerbAlt-Forever" and lowList[1].deficit == 4800,
             "TopUp: Prioritizes lowest alt first (HerbAlt 2s -> +48s)")
-        Assert(lowList[2].name == "SkinnerAlt-Forever" and lowList[2].deficit == 3800,
-            "TopUp: Calculates exact deficit for second alt (SkinnerAlt 12s -> +38s)")
+        Assert(lowList[2].name == "LowAlt-Forever" and lowList[2].deficit == 4500,
+            "TopUp: Includes alt at exact 10% boundary (LowAlt 5s -> +45s)")
 
         SendMailFrame:Show()
         self:InitMailAutoFillButton()
@@ -5413,8 +5420,8 @@ function ForeverAlts:RunSelfTest()
 
         -- Clicking [ TOP UP ] again without sending cycles to next alt
         local cycOk, cycName, cycAmt = self:FillSendMailGoldTopUp()
-        Assert(cycOk == true and cycName == "SkinnerAlt-Forever" and cycAmt == 3800,
-            "TopUp: Clicking Top-Up again before sending cycles to next alt (SkinnerAlt 3800c)")
+        Assert(cycOk == true and cycName == "LowAlt-Forever" and cycAmt == 4500,
+            "TopUp: Clicking Top-Up again before sending cycles to next alt (LowAlt 4500c)")
 
         -- Confirming sent gold top-up records in-transit gold and advances queue to next alt
         self:FillSendMailGoldTopUp("HerbAlt-Forever")
@@ -5426,15 +5433,15 @@ function ForeverAlts:RunSelfTest()
             "TopUp: Records 4800c pendingGoldInTransit on HerbAlt immediately after send")
 
         local afterSend1 = self:GetLowAltTopUpList()
-        Assert(#afterSend1 == 1 and afterSend1[1].name == "SkinnerAlt-Forever",
-            "TopUp: Immediately removes funded HerbAlt from queue leaving SkinnerAlt next")
+        Assert(#afterSend1 == 1 and afterSend1[1].name == "LowAlt-Forever",
+            "TopUp: Immediately removes funded HerbAlt from queue leaving LowAlt next")
 
         local nextOk, nextName, nextAmt = self:FillSendMailGoldTopUp()
-        Assert(nextOk == true and nextName == "SkinnerAlt-Forever" and nextAmt == 3800,
-            "TopUp: Next FillSendMailGoldTopUp automatically fills SkinnerAlt (3800c)")
+        Assert(nextOk == true and nextName == "LowAlt-Forever" and nextAmt == 4500,
+            "TopUp: Next FillSendMailGoldTopUp automatically fills LowAlt (4500c)")
         local conf2Ok = self:ConfirmSentGoldTopUp()
         Assert(conf2Ok == true and #self:GetLowAltTopUpList() == 0,
-            "TopUp: Sending to SkinnerAlt empties queue when all alts are funded")
+            "TopUp: Sending to LowAlt empties queue when all alts are funded")
         self:UpdateMailAutoFillButton()
         Assert(self.mailTopUpButton:IsShown() == false,
             "TopUp: Hides [ TOP UP ] button once all alts have received or have in-transit top-up")
@@ -5459,12 +5466,21 @@ function ForeverAlts:RunSelfTest()
         self.curPlayerFullName = "RichMain-Forever"
         self.curPlayerKey = "RichMain-Forever"
 
-        -- Reset in-transit fields to verify sender reserve protection
+        -- Reset in-transit fields to verify 10% hysteresis boundary & sender reserve protection
         econDB.characters["HerbAlt-Forever"].pendingGoldInTransit = nil
         econDB.characters["HerbAlt-Forever"].pendingGoldSentAt = nil
+        econDB.characters["LowAlt-Forever"].pendingGoldInTransit = nil
+        econDB.characters["LowAlt-Forever"].pendingGoldSentAt = nil
         econDB.characters["SkinnerAlt-Forever"].pendingGoldInTransit = nil
         econDB.characters["SkinnerAlt-Forever"].pendingGoldSentAt = nil
         self.activeTopUpDraft = nil
+
+        -- Boundary check: 501c (just above 10% of 50s = 500c) is NOT nagged
+        econDB.characters["LowAlt-Forever"].money = 501
+        local boundaryList = self:GetLowAltTopUpList()
+        Assert(#boundaryList == 1 and boundaryList[1].name == "HerbAlt-Forever",
+            "TopUp: Excludes alt at 501c (above 10% threshold of 50s target)")
+        econDB.characters["LowAlt-Forever"].money = 500
 
         -- Reserve protection: if sender only has 1g 10s (reserve 1g), cannot send 48s
         GetMoney = function() return 11000 end
@@ -5475,8 +5491,8 @@ function ForeverAlts:RunSelfTest()
         Assert(self.mailTopUpButton:IsShown() == false,
             "TopUp: Hides [ TOP UP ] button when sender reserve would be breached")
 
-        -- Slash commands: /falts fullstacks, /falts profitguard, /falts topup
-        GetMoney = function() return 50000 end
+        -- Slash commands: /falts fullstacks, /falts profitguard, /falts topup (gold/silver/pct/off)
+        GetMoney = function() return 500000 end
         SlashCmdList["CLIALTS"]("fullstacks off")
         Assert(ForeverAltsDB.settings.mailFullStacksOnly == false,
             "Slash: /falts fullstacks off disables full-stack hold")
@@ -5489,9 +5505,28 @@ function ForeverAlts:RunSelfTest()
         SlashCmdList["CLIALTS"]("profitguard on")
         Assert(ForeverAltsDB.settings.mailProfitGuard == true,
             "Slash: /falts profitguard on enables profit guard")
+        SlashCmdList["CLIALTS"]("topup 2g")
+        Assert(ForeverAltsDB.settings.altGoldFloorCopper == 20000,
+            "Slash: /falts topup 2g sets target to 2g (20000c)")
+        econDB.characters["LowAlt-Forever"].money = 2100 -- 21s (above 10% of 2g = 20s)
+        local goldList = self:GetLowAltTopUpList()
+        Assert(#goldList == 2
+            and goldList[1].name == "HerbAlt-Forever" and goldList[1].deficit == 19800
+            and goldList[2].name == "SkinnerAlt-Forever" and goldList[2].deficit == 18800,
+            "TopUp: 2g target (20s trigger) tops up HerbAlt (+1g 98s) & SkinnerAlt (+1g 88s), skips LowAlt at 21s")
+        econDB.characters["LowAlt-Forever"].money = 500
+        SlashCmdList["CLIALTS"]("topup 1.5g")
+        Assert(ForeverAltsDB.settings.altGoldFloorCopper == 15000,
+            "Slash: /falts topup 1.5g sets target to 1g 50s (15000c)")
+        SlashCmdList["CLIALTS"]("topup 50s")
+        Assert(ForeverAltsDB.settings.altGoldFloorCopper == 5000,
+            "Slash: /falts topup 50s sets target to 50s (5000c)")
         SlashCmdList["CLIALTS"]("topup 75")
         Assert(ForeverAltsDB.settings.altGoldFloorCopper == 7500,
-            "Slash: /falts topup 75 sets floor to 75s (7500c)")
+            "Slash: /falts topup 75 sets target to 75s (7500c)")
+        SlashCmdList["CLIALTS"]("topup pct 15")
+        Assert(ForeverAltsDB.settings.altGoldTriggerPct == 15,
+            "Slash: /falts topup pct 15 sets trigger threshold to 15%")
         SlashCmdList["CLIALTS"]("topup off")
         Assert(ForeverAltsDB.settings.altGoldFloorCopper == 0,
             "Slash: /falts topup off disables petty cash top-up")
@@ -5507,6 +5542,49 @@ function ForeverAlts:RunSelfTest()
         self._lastTopUpSendTime = nil
         ForeverAltsDB = prevEconDB; ForeverAltsDB = ForeverAltsDB
         self:UpdateMailAutoFillButton()
+    end
+
+    -- ------------------------------------------------------------------------
+    -- 43. First Aid Cloth Fallback Excludes Vendor Threads & Dyes
+    -- ------------------------------------------------------------------------
+    do
+        local prevDB = ForeverAltsDB
+        ForeverAltsDB = {
+            characters = {
+                ["HerbalistFA-TestRealm"] = {
+                    name = "HerbalistFA", fullName = "HerbalistFA-TestRealm", realm = "TestRealm",
+                    classFile = "PALADIN", faction = "Alliance", level = 20,
+                    routeFirstAid = true,
+                    professions = {
+                        primary = { { name = "Alchemy", rank = 1 }, { name = "Herbalism", rank = 1 } },
+                        secondary = { { name = "First Aid", rank = 20 } },
+                    },
+                },
+                ["SenderAlt-TestRealm"] = {
+                    name = "SenderAlt", fullName = "SenderAlt-TestRealm", realm = "TestRealm",
+                    classFile = "WARRIOR", faction = "Alliance", level = 20,
+                },
+            },
+            settings = {},
+            ignoredMailItems = {},
+        }
+        self.curPlayerPrimary = "SenderAlt"
+        self.curPlayerFullName = "SenderAlt-TestRealm"
+        self.curPlayerKey = "SenderAlt-TestRealm"
+        self.curPlayerRealm = "TestRealm"
+        self.curPlayerName = "SenderAlt"
+
+        local threadDest = self:GetMaterialDestination(2320, nil, 7, 5, 1, "|cffffffff|Hitem:2320::::::::1:::::::|h[Coarse Thread]|h|r")
+        Assert(threadDest == nil, "FirstAidFallback: Coarse Thread (2320) does not route to First Aid alt")
+
+        local dyeDest = self:GetMaterialDestination(2604, nil, 7, 5, 1, "|cffffffff|Hitem:2604::::::::1:::::::|h[Red Dye]|h|r")
+        Assert(dyeDest == nil, "FirstAidFallback: Red Dye (2604) does not route to First Aid alt")
+
+        local clothDest = self:GetMaterialDestination(2589, nil, 7, 5, 1, "|cffffffff|Hitem:2589::::::::1:::::::|h[Linen Cloth]|h|r")
+        Assert(clothDest ~= nil and clothDest.destName == "HerbalistFA" and clothDest.reason == "First Aid",
+            "FirstAidFallback: Linen Cloth (2589) still routes to First Aid alt")
+
+        ForeverAltsDB = prevDB
     end
 
     -- Restore master state
