@@ -5,6 +5,17 @@ All notable changes to **ForeverAlts** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] - 2026-12-17
+
+### Added
+- **Bags & Bank Tab (`Tab 10`, `/falts bags` / `/falts 10`)**: Added a dedicated sidebar menu item placed directly after **Mail Routing** and above **Settings**, displaying every tracked character with visual square slots for both equipped bags (`BP + 4 Bags + Reagent`) and bank storage labeled with each bag's slot size and color-coded by capacity tier (`Empty`, `6-8`, `10-12`, `14+`).
+- **Interactive Bank Mode Switcher**: Toggle live between **Bank Bag Slots** (`Base Vault + B1..B6`) and **Bank Tabs (98-slot)** (`T1..T9`), plus one-click switching on alts scanned under the alternate mode.
+- **KPI Strip, Filters, Sorting & Slot Inspector**: Added roster totals (`Total Carried Slots`, `Total Bank Slots`, `Empty Bag Slots`, `Smallest Equipped Bag`), filter chips (`All Alts`, `Empty Slots`, `Small Bags (<10)`, `Bank Unscanned`), multi-mode sorting (`Smallest Bags`, `Most Empty`, `Capacity`, `Level`, `Name`), sidebar empty-slot badge counter, and a bottom slot inspector bar with bag tooltips and upgrade hints.
+- **Bag & Bank Metadata Scanner**: Added `CollectBagMetadata()`, `GetNumFreeContainerSlots()`, `GetContainerBagInfo()`, `GetCharacterBagSummary()`, and `GetRosterBagMetrics()`, wired into inventory scans plus `PLAYERBANKBAGSLOTS_CHANGED` and `BANK_TABS_CHANGED` events.
+
+### Fixed
+- **WoW Forever Keyring (`-1`), Reagent Bag (`5`) & Quick-Close Bank Guards**: Updated `CollectBagMetadata()` to skip the classic bank-bag fallback when `C_Bank` Character Bank Tabs are active or when `BANK_CONTAINER` matches `Enum.BagIndex.Keyring` (`-1`), resolve classic bank bag fallbacks past `lastBag` (avoiding Reagent Bag `5`), and preserve existing `bankTabs` / `bankBags` on 0-slot mid-close reads.
+
 ## [1.4.6] - 2026-12-17
 
 ### Fixed

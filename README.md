@@ -83,7 +83,7 @@ If you're also playing WoW with a growing army of alts, I hope it helps you as m
 
 ## Dashboard Overview & Features
 
-ForeverAlts provides a focused, retro-terminal dashboard with 8 dedicated tabs:
+ForeverAlts provides a focused, retro-terminal dashboard with 9 dedicated views (including Bags & Bank):
 
 1. **Overview (`/falts 1`)**:
    - **Gauges & Table View Toggle (`/falts view`)**: Switch seamlessly between visual dual-gauge cards and condensed table columns (`[ View: Gauges | View: Table ]`).
@@ -114,7 +114,11 @@ ForeverAlts provides a focused, retro-terminal dashboard with 8 dedicated tabs:
    - 1-click `[ AUTO-FILL ]` button at mailboxes (with **Shift+Left-Click** partial flush, live `30c`/slot postage telemetry, and `> 30c` Postage Profit Guard) plus `[ TOP UP (N) ]` for funding low alts.
    - Includes cross-faction safety guards and a customizable `/falts mailignore` list.
 
-8. **Settings & Preferences (`/falts 8` or `/falts config`)**:
+8. **Bags & Bank (`/falts bags` or `/falts 10`)**:
+   - Roster-wide visual slot grid tracking equipped bags (`BP + 4 Bags + Reagent`) and bank storage with the slot size inside each box and color-coded capacity tiers (`Empty`, `6–8`, `10–12`, `14+`).
+   - Includes a live **Bank Mode switcher** (`Bank Bag Slots` vs `Bank Tabs (98-slot)`), KPI summary cards, filter chips (`All Alts`, `Empty Slots`, `Small Bags (<10)`, `Bank Unscanned`), sorting, and a bottom slot inspector bar with upgrade hints.
+
+9. **Settings & Preferences (`/falts 8` or `/falts config`)**:
    - Integrated configuration panel to adjust CRT themes, UI scaling, font sizes, alert digests, **Chat Layout Cloner & Auto-Sync to All Alts** (`/falts syncchat`), and the scrollable multi-version **What's New** history popup (`/falts whatsnew`).
 
 ---
@@ -126,7 +130,8 @@ You can type commands into the in-game chat (`/falts`, `/foreveralts`, or `/fa` 
 | Command | Action |
 | :--- | :--- |
 | `/falts` | Toggle the main alt monitor dashboard |
-| `/falts [1-8]` | Switch directly to a specific tab (Overview, Route, Rested, Profs, Economy, CDs, Mail, Settings) |
+| `/falts [1-8|10]` | Switch directly to a specific tab (Overview, Route, Rested, Profs, Economy, CDs, Mail, Settings, Bags & Bank) |
+| `/falts bags` | Open the Bags & Bank storage tracker tab (Tab 10) |
 | `/falts view [gauges\|table]` | Toggle Overview between Circular Gauges and Table view |
 | `/falts config` | Open the integrated Settings & Preferences view (Tab 8) |
 | `/falts tour` | Launch the interactive first-run onboarding tour |

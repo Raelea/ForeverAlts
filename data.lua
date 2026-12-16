@@ -32,21 +32,30 @@ end
 -- ----------------------------------------------------------------------------
 local addonVersion = (C_AddOns and C_AddOns.GetAddOnMetadata and (C_AddOns.GetAddOnMetadata("ForeverAlts", "Version") or C_AddOns.GetAddOnMetadata("clialts", "Version") or C_AddOns.GetAddOnMetadata(addonName or "ForeverAlts", "Version")))
     or (GetAddOnMetadata and (GetAddOnMetadata("ForeverAlts", "Version") or GetAddOnMetadata("clialts", "Version") or GetAddOnMetadata(addonName or "ForeverAlts", "Version")))
-    or "1.4.6"
+    or "1.5.0"
 ForeverAlts.VERSION = addonVersion
 ForeverAlts = CLIAlts
 
 function ForeverAlts:PrintVersion()
-    local ver = tostring(self.VERSION or "1.4.6")
+    local ver = tostring(self.VERSION or "1.5.0")
     self:Print(string.format("ForeverAlts Version: |cff00ff66v%s|r (CurseForge Project #1747176)", ver))
     return ver
 end
 ForeverAlts.WHATS_NEW_MAX_VERSIONS = 4
 ForeverAlts.WHATS_NEW = {
-    version = "1.4.6",
-    title = "What's New in ForeverAlts v1.4.6",
+    version = "1.5.0",
+    title = "What's New in ForeverAlts v1.5.0",
     maxVersions = 4,
     versions = {
+        {
+            version = "1.5.0",
+            date = "2026-12-17",
+            highlights = {
+                "Bags & Bank Tab (/falts bags): Dedicated sidebar tab (after Mail Routing, above Settings) showing all alts with visual carried bag slots (BP + 4 Bags + Reagent) and bank storage slots labeled with each bag's slot size and color-coded by tier (Empty, 6-8, 10-12, 14+).",
+                "Bank Mode Switcher, Filters & Slot Inspector: Toggle between Bank Bag Slots and Bank Tabs (98-slot), filter alts (All, Empty Slots, Small Bags <10, Bank Unscanned), sort by smallest bags / empty / capacity / level / name, and hover or click any slot to view used/free counts and upgrade hints.",
+                "WoW Forever Container Safety: Reuses GetCarriedBagBounds() (0..5) and GetCharacterBankContainerIDs() (CharacterBankTab_1..9), guards against Keyring (-1) and Reagent Bag (5) collisions, and preserves previously scanned bank data on closed or 0-slot mid-close reads.",
+            },
+        },
         {
             version = "1.4.6",
             date = "2026-12-17",
