@@ -330,6 +330,90 @@ local function InventoryFixture()
     return f
 end
 
+local function BeginInventorySession(f, isReload)
+    f.addon.CreateMinimapButton = function() end
+    f.frames[#f.frames].hasAnnounced = true
+    f.event("PLAYER_LOGIN")
+    f.event("PLAYER_ENTERING_WORLD", not isReload, isReload)
+end
+
+for _, isReload in ipairs({ false, true }) do
+    Test((isReload and "reload" or "login") .. " bank initialization does not taint fresh or stale snapshots", function()
+        for _, fresh in ipairs({ true, false }) do
+            local f = InventoryFixture()
+            f.char().inventoryFreshness.bank = fresh
+            BeginInventorySession(f, isReload)
+            f.event("PLAYERBANKSLOTS_CHANGED", 1)
+            assert(f.char().inventoryFreshness.bank == fresh and f.char().inventory[12037].bank == 5)
+            assert(not f.ForeverAltsDB.bankFreshnessTrace)
+        end
+    end)
+end
+
+Test("bank event after login initialization still marks the bank uncertain", function()
+    local f = InventoryFixture()
+    BeginInventorySession(f, false)
+    f.clock = f.clock + 2
+    f.event("PLAYERBANKSLOTS_CHANGED", 1)
+    assert(f.char().inventoryFreshness.bank == false)
+    assert(f.ForeverAltsDB.bankFreshnessTrace["Test Bear"][1].reason == "PLAYERBANKSLOTS_CHANGED: bank closed")
+end)
+
+Test("opening the bank ends the login event filter immediately", function()
+    local f = InventoryFixture()
+    BeginInventorySession(f, false)
+    f.event("BANKFRAME_OPENED")
+    f.event("PLAYERBANKSLOTS_CHANGED", 1)
+    f.event("BANKFRAME_CLOSED")
+    assert(f.char().inventoryFreshness.bank == false)
+    assert(f.ForeverAltsDB.bankFreshnessTrace["Test Bear"][2].reason == "BANKFRAME_CLOSED: pending bank scan cancelled")
+end)
+
+Test("late bank event after a quick close remains uncertain during login", function()
+    local f = InventoryFixture()
+    BeginInventorySession(f, false)
+    f.event("BANKFRAME_OPENED")
+    f.event("BANKFRAME_CLOSED")
+    f.event("PLAYERBANKSLOTS_CHANGED", 1)
+    assert(f.char().inventoryFreshness.bank == false)
+    assert(f.ForeverAltsDB.bankFreshnessTrace["Test Bear"][1].reason == "PLAYERBANKSLOTS_CHANGED: bank closed")
+end)
+
+for _, instanceType in ipairs({ "none", "party" }) do
+    Test(instanceType .. " world entry ignores initialization but preserves existing bank freshness", function()
+        for _, fresh in ipairs({ true, false }) do
+            local f = InventoryFixture()
+            BeginInventorySession(f, false)
+            f.event("BANKFRAME_OPENED")
+            f.event("BANKFRAME_CLOSED")
+            f.char().inventoryFreshness.bank = fresh
+            f.clock = f.clock + 820
+            f.IsInInstance = function() return instanceType ~= "none", instanceType end
+            f.event("PLAYER_LEAVING_WORLD")
+            f.event("PLAYER_ENTERING_WORLD", false, false)
+            f.event("PLAYERBANKSLOTS_CHANGED", 1)
+            assert(f.char().inventoryFreshness.bank == fresh and f.char().inventory[12037].bank == 5)
+            assert(not f.ForeverAltsDB.bankFreshnessTrace)
+            f.clock = f.clock + 2
+            f.event("PLAYERBANKSLOTS_CHANGED", 2)
+            assert(f.char().inventoryFreshness.bank == false)
+            assert(f.ForeverAltsDB.bankFreshnessTrace["Test Bear"][1].context.slot == 2)
+        end
+    end)
+end
+
+Test("world entry immediately after a bank close retains bank-change warnings", function()
+    local f = InventoryFixture()
+    BeginInventorySession(f, false)
+    f.event("BANKFRAME_OPENED")
+    f.event("BANKFRAME_CLOSED")
+    f.event("PLAYER_LEAVING_WORLD")
+    f.event("PLAYER_ENTERING_WORLD", false, false)
+    f.event("PLAYERBANKSLOTS_CHANGED", 1)
+    assert(f.char().inventoryFreshness.bank == false)
+    assert(f.ForeverAltsDB.bankFreshnessTrace["Test Bear"][1].context.worldEvent == "PLAYER_ENTERING_WORLD")
+end)
+
 Test("bank staleness records event and pending close, but not recovery", function()
     local f = InventoryFixture()
     f.event("BANKFRAME_OPENED")

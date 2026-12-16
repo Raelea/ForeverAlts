@@ -206,6 +206,8 @@ local bankChangedDuringVisit = false
 local inventoryTimerGeneration = 0
 local lastBankCloseTime = nil
 local lastWorldEvent, lastWorldEventTime
+local worldBankInitUntil
+local BANK_EVENT_GRACE_SECONDS = 2
 
 local function BankEventContext(slot)
     local now = GetTime and GetTime()
@@ -286,6 +288,14 @@ function ForeverAlts:ScheduleQuestLogUpdate()
 end
 
 eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
+    if event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" then
+        local now = GetTime()
+        -- Keep handling bank changes after a recent close, even across a loading screen.
+        local recentlyClosed = lastBankCloseTime and now - lastBankCloseTime < BANK_EVENT_GRACE_SECONDS
+        worldBankInitUntil = not recentlyClosed and (now + BANK_EVENT_GRACE_SECONDS) or nil
+    elseif event == "PLAYER_LEAVING_WORLD" then
+        worldBankInitUntil = nil
+    end
     if event == "PLAYER_LEAVING_WORLD" or event == "PLAYER_ENTERING_WORLD" then
         lastWorldEvent, lastWorldEventTime = event, GetTime and GetTime()
     end
@@ -486,6 +496,7 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
         ForeverAlts:ScheduleQuestLogUpdate()
 
     elseif event == "BANKFRAME_OPENED" then
+        worldBankInitUntil = nil
         InvalidateInventoryTimer()
         bankChangedDuringVisit = false
         ForeverAlts.isBankOpen = true
@@ -507,6 +518,9 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
         ForeverAlts:RequestRender()
 
     elseif event == "PLAYERBANKSLOTS_CHANGED" then
+        -- Loading screens can initialize bank slots while the bank is closed.
+        -- Never clear existing uncertainty or suppress changes near a bank visit.
+        if ForeverAlts.isBankOpen ~= true and worldBankInitUntil and GetTime() < worldBankInitUntil then return end
         if ForeverAlts.isBankOpen == true then bankChangedDuringVisit = true end
         ForeverAlts:MarkInventoryUncertain(false, true,
             "PLAYERBANKSLOTS_CHANGED: bank " .. (ForeverAlts.isBankOpen and "open" or "closed"),
