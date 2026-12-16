@@ -5,6 +5,11 @@ All notable changes to **ForeverAlts** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.1] - 2026-12-17
+
+### Fixed
+- **Character Detail Drawer Text Overflow**: Bounded `MAIL & SUPPLY STREAM` (`mailCard.stream`) to the card's width with 2-line word wrapping (`13px` font, `SetMaxLines(2)`), left-aligned `mailCard.pending` cleanly underneath, and increased `mailCard` height (`114px`) for clear spacing above the bottom action buttons. Also added right-edge bounds and wrapping/truncation guards across the detail header (`detailName`/`detailSub`), `LOCATION & STATUS`, `PROFESSIONS & COOLDOWNS`, `SAVED INSTANCES & LOCKOUTS`, and the mail stream tooltip.
+
 ## [1.5.0] - 2026-12-17
 
 ### Added

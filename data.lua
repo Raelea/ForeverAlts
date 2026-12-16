@@ -32,21 +32,28 @@ end
 -- ----------------------------------------------------------------------------
 local addonVersion = (C_AddOns and C_AddOns.GetAddOnMetadata and (C_AddOns.GetAddOnMetadata("ForeverAlts", "Version") or C_AddOns.GetAddOnMetadata("clialts", "Version") or C_AddOns.GetAddOnMetadata(addonName or "ForeverAlts", "Version")))
     or (GetAddOnMetadata and (GetAddOnMetadata("ForeverAlts", "Version") or GetAddOnMetadata("clialts", "Version") or GetAddOnMetadata(addonName or "ForeverAlts", "Version")))
-    or "1.5.0"
+    or "1.5.1"
 ForeverAlts.VERSION = addonVersion
 ForeverAlts = CLIAlts
 
 function ForeverAlts:PrintVersion()
-    local ver = tostring(self.VERSION or "1.5.0")
+    local ver = tostring(self.VERSION or "1.5.1")
     self:Print(string.format("ForeverAlts Version: |cff00ff66v%s|r (CurseForge Project #1747176)", ver))
     return ver
 end
 ForeverAlts.WHATS_NEW_MAX_VERSIONS = 4
 ForeverAlts.WHATS_NEW = {
-    version = "1.5.0",
-    title = "What's New in ForeverAlts v1.5.0",
+    version = "1.5.1",
+    title = "What's New in ForeverAlts v1.5.1",
     maxVersions = 4,
     versions = {
+        {
+            version = "1.5.1",
+            date = "2026-12-17",
+            highlights = {
+                "Character Detail Drawer Overflow Fix: Wrapped long MAIL & SUPPLY STREAM labels inside the card (up to 2 lines), left-aligned the pending materials line, increased card clearance above bottom buttons, and added overflow guards across detail cards.",
+            },
+        },
         {
             version = "1.5.0",
             date = "2026-12-17",
@@ -125,7 +132,7 @@ function ForeverAlts:GetWhatsNewVersions(maxVersions)
 
     if type(info.highlights) == "table" and #info.highlights > 0 then
         table.insert(result, {
-            version = tostring(info.version or self.VERSION or "1.4.6"),
+            version = tostring(info.version or self.VERSION or "1.5.1"),
             highlights = info.highlights,
         })
     end
