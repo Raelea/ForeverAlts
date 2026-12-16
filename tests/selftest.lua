@@ -5194,11 +5194,13 @@ function ForeverAlts:RunSelfTest()
             "WhatsNew: Triggers once when account upgrades from 1.4.4 to current version")
 
         local versionsAll = self:GetWhatsNewVersions()
+        local expectedLatest = self.WHATS_NEW and self.WHATS_NEW.versions and self.WHATS_NEW.versions[1] and self.WHATS_NEW.versions[1].version
+        local expectedSecond = self.WHATS_NEW and self.WHATS_NEW.versions and self.WHATS_NEW.versions[2] and self.WHATS_NEW.versions[2].version
         Assert(#versionsAll >= 2 and #versionsAll <= (self.WHATS_NEW_MAX_VERSIONS or 4)
-            and versionsAll[1].version == "1.4.5",
+            and versionsAll[1].version == expectedLatest,
             "WhatsNew: GetWhatsNewVersions returns latest N versions capped by WHATS_NEW_MAX_VERSIONS")
         local versionsCap2 = self:GetWhatsNewVersions(2)
-        Assert(#versionsCap2 == 2 and versionsCap2[1].version == "1.4.5" and versionsCap2[2].version == "1.4.4",
+        Assert(#versionsCap2 == 2 and versionsCap2[1].version == expectedLatest and versionsCap2[2].version == expectedSecond,
             "WhatsNew: GetWhatsNewVersions(2) caps history to 2 versions")
 
         local shownOk = self:ShowWhatsNewPopup()
@@ -5208,9 +5210,15 @@ function ForeverAlts:RunSelfTest()
         Assert(wnPopup.scrollFrame ~= nil and wnPopup.scrollContent ~= nil,
             "WhatsNew: Popup uses scrollable container for multi-version history")
         local wnText = wnPopup and wnPopup.body and wnPopup.body:GetText() or ""
-        Assert(wnText:find("v1%.4%.5") ~= nil and wnText:find("v1%.4%.4") ~= nil
-            and wnText:find("v1%.4%.3") ~= nil and wnText:find("v1%.4%.2") ~= nil,
-            "WhatsNew: Renders history divided by version headers (v1.4.5 through v1.4.2)")
+        local allHeadersPresent = (#versionsAll > 0)
+        for _, vEntry in ipairs(versionsAll) do
+            if not wnText:find("v" .. tostring(vEntry.version), 1, true) then
+                allHeadersPresent = false
+                break
+            end
+        end
+        Assert(allHeadersPresent,
+            "WhatsNew: Renders history divided by version headers")
         Assert(tostring(ForeverAltsDB.settings.lastSeenVersion) == tostring(self.VERSION),
             "WhatsNew: Marks lastSeenVersion account-wide when displayed")
 
