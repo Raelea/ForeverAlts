@@ -165,3 +165,4 @@ When restoring window coordinates from `CLIAltsDB.settings.windowPos`:
 * **Client Synchronization**: Whenever committing changes to repository files, synchronize modified files to the local WoW client test folder:
   `D:\World of Warcraft\_classic_beta_\Interface\AddOns\ForeverAlts\`
 * **CI Quality Gate**: All commits to `main` must pass both `Luacheck` (0 errors, 0 warnings) and `Self-Test (Lua 5.1)` in GitHub Actions.
+* **Community Credits in What's New & Changelog**: Whenever a CurseForge comment, bug report, feature request, or GitHub PR makes it into a release, **always thank and credit the contributor(s) by handle** in both the in-game `ForeverAlts.WHATS_NEW` popup (`data.lua`) and `CHANGELOG.md`.
