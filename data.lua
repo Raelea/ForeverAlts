@@ -32,21 +32,28 @@ end
 -- ----------------------------------------------------------------------------
 local addonVersion = (C_AddOns and C_AddOns.GetAddOnMetadata and (C_AddOns.GetAddOnMetadata("ForeverAlts", "Version") or C_AddOns.GetAddOnMetadata("clialts", "Version") or C_AddOns.GetAddOnMetadata(addonName or "ForeverAlts", "Version")))
     or (GetAddOnMetadata and (GetAddOnMetadata("ForeverAlts", "Version") or GetAddOnMetadata("clialts", "Version") or GetAddOnMetadata(addonName or "ForeverAlts", "Version")))
-    or "1.4.5"
+    or "1.4.6"
 ForeverAlts.VERSION = addonVersion
 ForeverAlts = CLIAlts
 
 function ForeverAlts:PrintVersion()
-    local ver = tostring(self.VERSION or "1.4.5")
+    local ver = tostring(self.VERSION or "1.4.6")
     self:Print(string.format("ForeverAlts Version: |cff00ff66v%s|r (CurseForge Project #1747176)", ver))
     return ver
 end
 ForeverAlts.WHATS_NEW_MAX_VERSIONS = 4
 ForeverAlts.WHATS_NEW = {
-    version = "1.4.5",
-    title = "What's New in ForeverAlts v1.4.5",
+    version = "1.4.6",
+    title = "What's New in ForeverAlts v1.4.6",
     maxVersions = 4,
     versions = {
+        {
+            version = "1.4.6",
+            date = "2026-12-17",
+            highlights = {
+                "Mail Router Fix (Threads & Dyes): Vendor threads (Coarse Thread, etc.) and dyes no longer fall back to First Aid (FA: ON) alts or Bank Mules when no Tailor is available — only actual cloth routes to First Aid.",
+            },
+        },
         {
             version = "1.4.5",
             date = "2026-12-17",
@@ -109,7 +116,7 @@ function ForeverAlts:GetWhatsNewVersions(maxVersions)
 
     if type(info.highlights) == "table" and #info.highlights > 0 then
         table.insert(result, {
-            version = tostring(info.version or self.VERSION or "1.4.5"),
+            version = tostring(info.version or self.VERSION or "1.4.6"),
             highlights = info.highlights,
         })
     end
@@ -1650,7 +1657,8 @@ function ForeverAlts:CollectBagMetadata(existingBags, forceScanBank)
                 })
             end
         end)
-        if tabOK and tabsValid and #newTabs > 0 then
+        local tabsScanned = (tabOK and tabsValid and #newTabs > 0 and tabsTotal > 0)
+        if tabsScanned then
             result.bankTabs = newTabs
             result.bankTabsTotal = tabsTotal
             result.bankTabsUsed = tabsUsed
@@ -1662,77 +1670,88 @@ function ForeverAlts:CollectBagMetadata(existingBags, forceScanBank)
         local bankBagsTotal = 0
         local bankBagsUsed = 0
         local bankBagsEmpty = 0
+        local hasModernBankTabsAPI = (C_Bank and C_Bank.FetchPurchasedBankTabIDs
+            and Enum and Enum.BagIndex and Enum.BagIndex.CharacterBankTab_1 ~= nil)
+        local bagBankOK = false
 
-        local bagBankOK = pcall(function()
-            local bankContainer = BANK_CONTAINER or -1
-            local baseSize = self:GetNumContainerSlots(bankContainer) or 0
-            if baseSize < 0 then baseSize = 0 end
-            local okSlots, nSlots = false, nil
-            if GetNumBankSlots then
-                okSlots, nSlots = pcall(GetNumBankSlots)
-            end
-            if baseSize > 0 or (okSlots and type(nSlots) == "number" and nSlots >= 0 and not tabsValid) then
-                classicBankOK = true
-                local purchased = (okSlots and type(nSlots) == "number" and nSlots) or 0
-                local baseUsed = CountContainerUsedSlots(self, bankContainer, baseSize)
-                bankBagsTotal = bankBagsTotal + baseSize
-                bankBagsUsed = bankBagsUsed + baseUsed
-                table.insert(newBankBags, {
-                    bagID = bankContainer,
-                    tag = "Base",
-                    name = "Bank Vault",
-                    size = baseSize,
-                    used = baseUsed,
-                    isBase = true,
-                    locked = false,
-                })
-                local maxBankBagSlots = NUM_BANKBAGSLOTS or 6
-                for i = 1, maxBankBagSlots do
-                    local bagID = (Enum and Enum.BagIndex and Enum.BagIndex["BankBag_" .. i]) or ((NUM_BAG_SLOTS or 4) + i)
-                    if i <= purchased then
-                        local size = self:GetNumContainerSlots(bagID) or 0
-                        if size < 0 then size = 0 end
-                        local used = CountContainerUsedSlots(self, bagID, size)
-                        local name, itemID, link = self:GetContainerBagInfo(bagID)
-                        if size <= 0 then
-                            bankBagsEmpty = bankBagsEmpty + 1
-                            name = "Empty Bank Bag Slot"
-                        elseif not name or name == "" then
-                            name = "Bank Bag " .. i
+        if not tabsValid and not hasModernBankTabsAPI then
+            bagBankOK = pcall(function()
+                local bankContainer = BANK_CONTAINER or -1
+                local keyringID = Enum and Enum.BagIndex and Enum.BagIndex.Keyring
+                if keyringID ~= nil and bankContainer == keyringID then
+                    return
+                end
+                local baseSize = self:GetNumContainerSlots(bankContainer) or 0
+                if baseSize < 0 then baseSize = 0 end
+                local okSlots, nSlots = false, nil
+                if GetNumBankSlots then
+                    okSlots, nSlots = pcall(GetNumBankSlots)
+                end
+                if baseSize > 0 or (okSlots and type(nSlots) == "number" and nSlots >= 0) then
+                    classicBankOK = true
+                    local purchased = (okSlots and type(nSlots) == "number" and nSlots) or 0
+                    local baseUsed = CountContainerUsedSlots(self, bankContainer, baseSize)
+                    bankBagsTotal = bankBagsTotal + baseSize
+                    bankBagsUsed = bankBagsUsed + baseUsed
+                    table.insert(newBankBags, {
+                        bagID = bankContainer,
+                        tag = "Base",
+                        name = "Bank Vault",
+                        size = baseSize,
+                        used = baseUsed,
+                        isBase = true,
+                        locked = false,
+                    })
+                    local maxBankBagSlots = NUM_BANKBAGSLOTS or 6
+                    for i = 1, maxBankBagSlots do
+                        local bagID = (Enum and Enum.BagIndex and Enum.BagIndex["BankBag_" .. i]) or (lastBag + i)
+                        if i <= purchased then
+                            local size = self:GetNumContainerSlots(bagID) or 0
+                            if size < 0 then size = 0 end
+                            local used = CountContainerUsedSlots(self, bagID, size)
+                            local name, itemID, link = self:GetContainerBagInfo(bagID)
+                            if size <= 0 then
+                                bankBagsEmpty = bankBagsEmpty + 1
+                                name = "Empty Bank Bag Slot"
+                            elseif not name or name == "" then
+                                name = "Bank Bag " .. i
+                            end
+                            bankBagsTotal = bankBagsTotal + size
+                            bankBagsUsed = bankBagsUsed + used
+                            table.insert(newBankBags, {
+                                bagID = bagID,
+                                tag = "B" .. i,
+                                name = name,
+                                size = size,
+                                used = used,
+                                itemID = itemID,
+                                link = link,
+                                locked = false,
+                            })
+                        else
+                            table.insert(newBankBags, {
+                                bagID = bagID,
+                                tag = "B" .. i,
+                                name = "Locked Bank Bag Slot",
+                                size = 0,
+                                used = 0,
+                                locked = true,
+                            })
                         end
-                        bankBagsTotal = bankBagsTotal + size
-                        bankBagsUsed = bankBagsUsed + used
-                        table.insert(newBankBags, {
-                            bagID = bagID,
-                            tag = "B" .. i,
-                            name = name,
-                            size = size,
-                            used = used,
-                            itemID = itemID,
-                            link = link,
-                            locked = false,
-                        })
-                    else
-                        table.insert(newBankBags, {
-                            bagID = bagID,
-                            tag = "B" .. i,
-                            name = "Locked Bank Bag Slot",
-                            size = 0,
-                            used = 0,
-                            locked = true,
-                        })
                     end
                 end
-            end
-        end)
-        if bagBankOK and classicBankOK and #newBankBags > 0 then
+            end)
+        end
+
+        local bankBagsScanned = (bagBankOK and classicBankOK and #newBankBags > 0 and bankBagsTotal > 0)
+        if bankBagsScanned then
             result.bankBags = newBankBags
             result.bankBagsTotal = bankBagsTotal
             result.bankBagsUsed = bankBagsUsed
             result.bankBagsEmptySlots = bankBagsEmpty
         end
 
-        if (tabOK and tabsValid) or (bagBankOK and classicBankOK) then
+        if tabsScanned or bankBagsScanned then
             result.bankScanned = true
             result.bankLastScan = time()
         end

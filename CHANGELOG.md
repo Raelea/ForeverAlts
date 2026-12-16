@@ -5,6 +5,11 @@ All notable changes to **ForeverAlts** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.6] - 2026-12-17
+
+### Fixed
+- **First Aid Cloth Fallback Excludes Vendor Threads & Dyes**: In `GetMaterialDestination`, vendor tailoring supplies (Coarse/Fine/Silken/Heavy Silken/Rune/Eternium Thread, Bleach, and vendor dyes) under `Trade Goods -> Cloth` (`classID == 7, subclassID == 5`) now only route to a Tailoring/Cloth recipient and no longer fall back to `FA: ON` (First Aid) alts or Bank Mules when no Tailor recipient is available. Actual cloth (Linen, Wool, Silk, Mageweave, Runecloth, etc.) continues routing to Tailoring first and falling back to First Aid.
+
 ## [1.4.5] - 2026-12-17
 
 ### Changed

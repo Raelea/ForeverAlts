@@ -441,6 +441,11 @@ GetContainerItemID = GetContainerItemID or function(bag, slot) return nil end
 GetContainerItemInfo = GetContainerItemInfo or function(bag, slot) return nil end
 GetContainerNumSlots = GetContainerNumSlots or function(bag) return 0 end
 GetContainerNumFreeSlots = GetContainerNumFreeSlots or function(bag) return 0, 0 end
+GetBagName = GetBagName or function(bag) return nil end
+ContainerIDToInventoryID = ContainerIDToInventoryID or function(bag) return nil end
+GetInventoryItemLink = GetInventoryItemLink or function(unit, slot) return nil end
+GetInventoryItemID = GetInventoryItemID or function(unit, slot) return nil end
+GetNumBankSlots = GetNumBankSlots or function() return 0, false end
 ContainerFrame1 = ContainerFrame1 or CreateDummyFrame("Frame", "ContainerFrame1")
 ContainerFrame1CloseButton = ContainerFrame1CloseButton or CreateDummyFrame("Button", "ContainerFrame1CloseButton", ContainerFrame1)
 ContainerFrame1.CloseButton = ContainerFrame1CloseButton
@@ -481,7 +486,10 @@ UseContainerItem = UseContainerItem or function(bag, slot) end
 
 C_Container = C_Container or {
     GetContainerNumSlots = function(bagID) return 0 end,
+    GetContainerNumFreeSlots = function(bagID) return 0, 0 end,
     GetContainerItemInfo = function(bagID, slot) return nil end,
+    GetBagName = function(bagID) return nil end,
+    ContainerIDToInventoryID = function(bagID) return nil end,
     PickupContainerItem = function(bagID, slot) end,
     SortBags = function() end,
 }
@@ -490,6 +498,7 @@ C_Container.SortBags = C_Container.SortBags or function() end
 C_Bank = C_Bank or {
     FetchPurchasedBankTabIDs = function() return { 6 } end,
     FetchNumPurchasedBankTabs = function() return 1 end,
+    FetchPurchasedBankTabData = function() return {} end,
 }
 C_QuestLog = C_QuestLog or {
     IsQuestFlaggedCompleted = function(questID) return false end,

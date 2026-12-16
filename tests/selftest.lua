@@ -1039,7 +1039,7 @@ function ForeverAlts:RunSelfTest()
 
         -- 4. Test Sidebar Nav Buttons Rendering
         self:Render()
-        Assert(mFrame.sidebarNavButtons ~= nil and #mFrame.sidebarNavButtons == 5, "Phase 5: 5 consolidated nav buttons exist")
+        Assert(mFrame.sidebarNavButtons ~= nil and #mFrame.sidebarNavButtons == 6, "Phase 5: 6 consolidated nav buttons exist")
         local navOverview, navCooldowns
         for _, btn in ipairs(mFrame.sidebarNavButtons or {}) do
             if btn.tabId == 1 then navOverview = btn end
@@ -4838,7 +4838,7 @@ function ForeverAlts:RunSelfTest()
                "OptionC: Tab 6 columns match (fac, name, lvl, tradeCd, raidLocks, location, hearth)")
 
         -- 7. Sidebar Navigation Count
-        Assert(#mFrame.sidebarNavButtons == 5, "OptionC: Exactly 5 consolidated navigation buttons exist")
+        Assert(#mFrame.sidebarNavButtons == 6, "OptionC: Exactly 6 consolidated navigation buttons exist")
 
         -- 8. Right Dossier Panel: Avatar Level Square & Race/Class Only Subline
         local nasGuile = {
@@ -5585,6 +5585,177 @@ function ForeverAlts:RunSelfTest()
             "FirstAidFallback: Linen Cloth (2589) still routes to First Aid alt")
 
         ForeverAltsDB = prevDB
+    end
+
+    -- ------------------------------------------------------------------------
+    -- 44. Bags & Bank Tab & Bag Metadata Engine Tests
+    -- ------------------------------------------------------------------------
+    do
+        local prevDB = ForeverAltsDB
+        local prevFilter = self.bagsFilter
+        local prevSort = self.bagsSort
+        local prevGetNumSlots = self.GetNumContainerSlots
+        local prevGetFreeSlots = self.GetNumFreeContainerSlots
+        local prevGetBagInfo = self.GetContainerBagInfo
+        local prevGetBankIDs = self.GetCharacterBankContainerIDs
+        local prevGetNumBankSlots = GetNumBankSlots
+        local prevBankDataFn = C_Bank and C_Bank.FetchPurchasedBankTabData
+
+        ForeverAltsDB = {
+            settings = { activeTab = 1, bagBankMode = "tabs" },
+            characters = {},
+        }
+        CLIAltsDB = ForeverAltsDB
+
+        -- 44a. CollectBagMetadata carried + Bank Tabs while bank open
+        local mockSlots = { [0] = 16, [1] = 14, [2] = 10, [3] = 8, [4] = 0, [5] = 0, [6] = 98, [7] = 98 }
+        local mockFree = { [0] = 5, [1] = 4, [2] = 2, [3] = 3, [4] = 0, [5] = 0, [6] = 61, [7] = 86 }
+        local mockNames = { [0] = "Backpack", [1] = "Silkweb Satchel", [2] = "Small Silk Pack", [3] = "Woolen Bag" }
+        self.GetNumContainerSlots = function(_, bag) return mockSlots[bag] or 0 end
+        self.GetNumFreeContainerSlots = function(_, bag) return mockFree[bag] or 0 end
+        self.GetContainerBagInfo = function(_, bag) return mockNames[bag], nil, nil end
+        self.GetCharacterBankContainerIDs = function() return { 6, 7 }, true end
+        if C_Bank then
+            C_Bank.FetchPurchasedBankTabData = function()
+                return { { ID = 6, name = "Tab One" }, { ID = 7, name = "Tab Two" } }
+            end
+        end
+
+        local meta = self:CollectBagMetadata(nil, true)
+        Assert(meta ~= nil and meta.carried ~= nil and #meta.carried == 6,
+            "Bags: CollectBagMetadata collects 6 carried slots (BP + 4 bags + Reagent)")
+        Assert(meta.carried[1].tag == "BP" and meta.carried[1].size == 16 and meta.carried[1].used == 11,
+            "Bags: Backpack slot records size 16 and used 11")
+        Assert(meta.carried[4].size == 8 and meta.carried[5].size == 0 and meta.carried[6].tag == "R",
+            "Bags: Carried slots track small (8), empty (0), and Reagent ('R') slots")
+        Assert(meta.carriedTotal == 48 and meta.carriedEmptySlots == 2 and meta.smallestCarriedBag == 8,
+            "Bags: Carried totals = 48 slots, 2 empty slots, smallest bag = 8")
+        Assert(meta.bankScanned == true and meta.bankTabsPurchased == 2 and meta.bankTabsTotal == 196,
+            "Bags: Bank Tabs scan records 2 purchased 98-slot tabs (196 slots)")
+
+        -- 44b. Bank closed scan preserves previously scanned bank data
+        local closedMeta = self:CollectBagMetadata(meta, false)
+        Assert(closedMeta.bankScanned == true and closedMeta.bankTabsTotal == 196 and #closedMeta.bankTabs == #meta.bankTabs,
+            "Bags: Closed-bank scan preserves bankScanned and bankTabsTotal")
+
+        -- 44c. Classic Bank Bag Slots scan
+        self.GetCharacterBankContainerIDs = function() return nil, false end
+        mockSlots[-1] = 28
+        mockFree[-1] = 6
+        mockSlots[5] = 12
+        mockFree[5] = 2
+        mockNames[5] = "Mageweave Bag"
+        mockSlots[6] = 0
+        mockFree[6] = 0
+        GetNumBankSlots = function() return 2, false end
+        local classicMeta = self:CollectBagMetadata(nil, true)
+        Assert(classicMeta.bankScanned == true and classicMeta.bankBags ~= nil and #classicMeta.bankBags == 7,
+            "Bags: Classic Bank Bag Slots scans Base + 6 bank slots")
+        Assert(classicMeta.bankBags[1].isBase == true and classicMeta.bankBags[1].size == 28,
+            "Bags: Classic bank Base slot is 28")
+        Assert(classicMeta.bankBags[2].tag == "B1" and classicMeta.bankBags[2].size == 12
+            and classicMeta.bankBags[3].size == 0 and classicMeta.bankBags[4].locked == true,
+            "Bags: Classic bank tracks equipped (12), empty (0), and locked slots")
+
+        -- 44d. Roster summary & Sidebar badge counts
+        ForeverAltsDB.characters["BagMain-Forever"] = {
+            name = "BagMain", fullName = "BagMain-Forever", level = 10, class = "Paladin", classFile = "PALADIN",
+            bags = meta, bankScanned = true,
+        }
+        ForeverAltsDB.characters["BagAlt-Forever"] = {
+            name = "BagAlt", fullName = "BagAlt-Forever", level = 4, class = "Mage", classFile = "MAGE",
+            bags = classicMeta, bankScanned = true,
+        }
+        ForeverAltsDB.characters["NoBankAlt-Forever"] = {
+            name = "NoBankAlt", fullName = "NoBankAlt-Forever", level = 2, class = "Rogue", classFile = "ROGUE",
+            bags = {
+                carried = {
+                    { tag = "BP", size = 16, used = 4 },
+                    { tag = "1", size = 6, used = 2 },
+                    { tag = "2", size = 0, used = 0 },
+                    { tag = "3", size = 0, used = 0 },
+                    { tag = "4", size = 0, used = 0 },
+                    { tag = "R", size = 0, used = 0 },
+                },
+                carriedTotal = 22,
+                carriedEmptySlots = 4,
+                smallestCarriedBag = 6,
+                bankScanned = false,
+            },
+            bankScanned = false,
+        }
+
+        self._cachedSidebarBadges = nil
+        local badges = self:GetSidebarBadgeCounts()
+        Assert(badges and badges.bags ~= nil and badges.bags > 0,
+            "Bags: GetSidebarBadgeCounts computes non-zero empty bag slots badge")
+
+        local metrics = self:GetRosterBagMetrics(nil, "tabs")
+        Assert(metrics.totalAlts == 3 and metrics.totalCarried == 118 and metrics.scannedBanks == 2
+            and metrics.smallestBagSize == 6 and metrics.smallestBagOwner == "NoBankAlt",
+            "Bags: GetRosterBagMetrics aggregates carried total, scanned banks, and smallest bag owner")
+
+        -- 44e. Sidebar placement between Mail Routing (7) and Settings (8)
+        local mFrame = self:CreateMainFrame()
+        local idxMail, idxBags, idxSettings = nil, nil, nil
+        for i, btn in ipairs(mFrame.sidebarNavButtons or {}) do
+            if btn.tabId == 7 then idxMail = i
+            elseif btn.tabId == 10 then idxBags = i
+            elseif btn.tabId == 8 then idxSettings = i
+            end
+        end
+        Assert(idxMail ~= nil and idxBags ~= nil and idxSettings ~= nil
+            and idxBags == idxMail + 1 and idxSettings == idxBags + 1,
+            "Bags: 'Bags & Bank' (Tab 10) sits directly after Mail Routing (7) and above Settings (8)")
+
+        -- 44f. Tab 10 Switching, Bank Mode Switcher, Filters, Sort & Inspector
+        self:SwitchTab(10)
+        Assert(ForeverAltsDB.settings.activeTab == 10, "Bags: SwitchTab(10) activates Tab 10")
+        Assert(mFrame.bagsPanel ~= nil and mFrame.bagsPanel:IsShown() == true,
+            "Bags: ForeverAltsBagsPanel is shown on Tab 10")
+        if mFrame.detailPanel then
+            Assert(mFrame.detailPanel:IsShown() == false, "Bags: detailPanel is hidden on Tab 10")
+        end
+        if mFrame.rowsContainer then
+            Assert(mFrame.rowsContainer:IsShown() == false, "Bags: rowsContainer is hidden on Tab 10")
+        end
+
+        -- Bank Mode switcher buttons
+        mFrame.bagsPanel.btnModeBags:GetScript("OnClick")(mFrame.bagsPanel.btnModeBags)
+        Assert(self:GetBagBankMode() == "bags", "Bags: Bank Mode switcher switches to 'bags'")
+        mFrame.bagsPanel.btnModeTabs:GetScript("OnClick")(mFrame.bagsPanel.btnModeTabs)
+        Assert(self:GetBagBankMode() == "tabs", "Bags: Bank Mode switcher switches back to 'tabs'")
+
+        -- Filter chip & slot inspector interaction
+        mFrame.bagsPanel.filterChips[4]:GetScript("OnClick")(mFrame.bagsPanel.filterChips[4]) -- Bank Unscanned
+        Assert(self.bagsFilter == "unscanned" and mFrame.bagsPanel.rows[1].charData.name == "NoBankAlt"
+            and mFrame.bagsPanel.rows[2]:IsShown() == false,
+            "Bags: 'Bank Unscanned' filter shows only unscanned alts")
+        mFrame.bagsPanel.filterChips[1]:GetScript("OnClick")(mFrame.bagsPanel.filterChips[1]) -- All Alts
+        local firstCarriedBtn = mFrame.bagsPanel.rows[1].carriedSlots[2]
+        firstCarriedBtn:GetScript("OnEnter")(firstCarriedBtn)
+        Assert(mFrame.bagsPanel.inspector.title:GetText():find("NoBankAlt") ~= nil,
+            "Bags: Hovering a bag slot updates bottom slot inspector")
+
+        -- Slash command /falts bags & Tab 9 backward compat check
+        self:SwitchTab(9)
+        Assert(ForeverAltsDB.settings.activeTab == 8, "Bags: SwitchTab(9) continues redirecting to Tab 8")
+        SlashCmdList["CLIALTS"]("bags")
+        Assert(ForeverAltsDB.settings.activeTab == 10, "Bags: '/falts bags' switches to Tab 10")
+
+        self:SwitchTab(1)
+        Assert(mFrame.bagsPanel:IsShown() == false, "Bags: Leaving Tab 10 hides ForeverAltsBagsPanel")
+
+        self.GetNumContainerSlots = prevGetNumSlots
+        self.GetNumFreeContainerSlots = prevGetFreeSlots
+        self.GetContainerBagInfo = prevGetBagInfo
+        self.GetCharacterBankContainerIDs = prevGetBankIDs
+        GetNumBankSlots = prevGetNumBankSlots
+        if C_Bank then C_Bank.FetchPurchasedBankTabData = prevBankDataFn end
+        self.bagsFilter = prevFilter
+        self.bagsSort = prevSort
+        ForeverAltsDB = prevDB
+        CLIAltsDB = ForeverAltsDB
     end
 
     -- Restore master state
