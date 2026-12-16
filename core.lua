@@ -506,31 +506,57 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
         ForeverAlts:RequestRender()
 
     elseif event == "MAIL_SEND_SUCCESS" or event == "MAIL_SUCCESS" then
-        if ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.autoFillMailOnSend then
-            SafeAfter(0.35, function()
-                local isVisible = SendMailFrame and ((SendMailFrame.IsVisible and SendMailFrame:IsVisible()) or (SendMailFrame.IsShown and SendMailFrame:IsShown()))
-                if isVisible then
-                    local summary = ForeverAlts:GetMailReadySummary()
-                    if summary and summary.totalPackages > 0 then
-                        ForeverAlts:FillSendMailNextBatch()
-                    else
-                        ForeverAlts:Print("|cff00ff66[Mail Router]|r All routed alt mail packages sent!")
-                        if ForeverAlts.UpdateMailAutoFillButton then
-                            ForeverAlts:UpdateMailAutoFillButton()
+        local wasTopUp = ForeverAlts.ConfirmSentGoldTopUp and ForeverAlts:ConfirmSentGoldTopUp()
+        local nowT = (GetTime and GetTime()) or 0
+        if wasTopUp then
+            ForeverAlts._lastTopUpSendTime = nowT
+            if ForeverAlts.UpdateMailAutoFillButton then
+                ForeverAlts:UpdateMailAutoFillButton()
+            end
+            if ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.autoFillMailOnSend then
+                SafeAfter(0.35, function()
+                    local isVisible = SendMailFrame and ((SendMailFrame.IsVisible and SendMailFrame:IsVisible()) or (SendMailFrame.IsShown and SendMailFrame:IsShown()))
+                    if isVisible then
+                        local lowList = ForeverAlts.GetLowAltTopUpList and ForeverAlts:GetLowAltTopUpList() or {}
+                        if #lowList > 0 then
+                            ForeverAlts:FillSendMailGoldTopUp()
+                        else
+                            ForeverAlts:Print("|cff00ff66[Mail Router]|r All low alts topped up!")
+                            if ForeverAlts.UpdateMailAutoFillButton then
+                                ForeverAlts:UpdateMailAutoFillButton()
+                            end
                         end
                     end
-                end
-            end)
-        else
-            if ForeverAlts.UpdateMailAutoFillButton then
-                SafeAfter(0.35, function()
-                    ForeverAlts:UpdateMailAutoFillButton()
                 end)
+            end
+        elseif not ForeverAlts._lastTopUpSendTime or (nowT - ForeverAlts._lastTopUpSendTime) > 0.5 then
+            if ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.autoFillMailOnSend then
+                SafeAfter(0.35, function()
+                    local isVisible = SendMailFrame and ((SendMailFrame.IsVisible and SendMailFrame:IsVisible()) or (SendMailFrame.IsShown and SendMailFrame:IsShown()))
+                    if isVisible then
+                        local summary = ForeverAlts:GetMailReadySummary()
+                        if summary and summary.totalPackages > 0 then
+                            ForeverAlts:FillSendMailNextBatch()
+                        else
+                            ForeverAlts:Print("|cff00ff66[Mail Router]|r All routed alt mail packages sent!")
+                            if ForeverAlts.UpdateMailAutoFillButton then
+                                ForeverAlts:UpdateMailAutoFillButton()
+                            end
+                        end
+                    end
+                end)
+            else
+                if ForeverAlts.UpdateMailAutoFillButton then
+                    SafeAfter(0.35, function()
+                        ForeverAlts:UpdateMailAutoFillButton()
+                    end)
+                end
             end
         end
 
     elseif event == "MAIL_CLOSED" then
         ForeverAlts.hasAnnouncedMailThisSession = nil
+        ForeverAlts.activeTopUpDraft = nil
 
     elseif event == "HEARTHSTONE_BOUND" then
         ForeverAlts:CollectCurrentCharacter()

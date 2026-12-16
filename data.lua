@@ -1061,6 +1061,8 @@ end
 local liveMailCount = nil
 local liveMinMailDays = nil
 local liveMailCheckedTime = nil
+local livePendingGoldInTransit = nil
+local liveInboxScanned = false
 
 function ForeverAlts:ScanMailInbox()
     pcall(function()
@@ -1068,14 +1070,18 @@ function ForeverAlts:ScanMailInbox()
             local n = GetInboxNumItems() or 0
             liveMailCount = n
             liveMailCheckedTime = time()
+            liveInboxScanned = true
             local minDays = 999
+            local inboxMoney = 0
             for i = 1, n do
-                local _, _, _, _, _, _, daysLeft = GetInboxHeaderInfo(i)
+                local _, _, _, _, money, _, daysLeft = GetInboxHeaderInfo(i)
+                inboxMoney = inboxMoney + (tonumber(money) or 0)
                 if daysLeft and daysLeft < minDays then
                     minDays = daysLeft
                 end
             end
             liveMinMailDays = (n > 0 and minDays < 999) and minDays or nil
+            livePendingGoldInTransit = (inboxMoney > 0) and inboxMoney or nil
 
             local curFull = self.curPlayerFullName or (select(3, self:GetPlayerNames()))
             if curFull and ForeverAltsDB and ForeverAltsDB.characters then
@@ -1084,6 +1090,8 @@ function ForeverAlts:ScanMailInbox()
                     char.mailCount = liveMailCount
                     char.minMailDays = liveMinMailDays
                     char.mailCheckedTime = liveMailCheckedTime
+                    char.pendingGoldInTransit = livePendingGoldInTransit
+                    char.pendingGoldSentAt = livePendingGoldInTransit and liveMailCheckedTime or nil
                 end
             end
         end
@@ -1782,6 +1790,8 @@ function ForeverAlts:CollectCurrentCharacter(isLogout, force, reason)
         mailCount = liveMailCount or (existing and existing.mailCount),
         minMailDays = liveMinMailDays or (existing and existing.minMailDays),
         mailCheckedTime = liveMailCheckedTime or (existing and existing.mailCheckedTime),
+        pendingGoldInTransit = liveInboxScanned and livePendingGoldInTransit or (existing and existing.pendingGoldInTransit),
+        pendingGoldSentAt = liveInboxScanned and (livePendingGoldInTransit and liveMailCheckedTime or nil) or (existing and existing.pendingGoldSentAt),
         watchlistCounts = (existing and existing.watchlistCounts) or {},
         xpHour = (existing and existing.xpHour) or (cachedCurrentChar and cachedCurrentChar.xpHour),
         note = (existing and existing.note) or (cachedCurrentChar and cachedCurrentChar.note),
@@ -6147,6 +6157,12 @@ function ForeverAlts:FillSendMailNextBatch(targetRecipient, isSimulated, flushPa
         return false, "Cannot mail to self"
     end
 
+    -- Clear any active petty-cash top-up draft when loading item mail
+    self.activeTopUpDraft = nil
+    if not isSimulated and MoneyInputFrame_SetCopper and SendMailMoney then
+        pcall(MoneyInputFrame_SetCopper, SendMailMoney, 0)
+    end
+
     -- 1. Fill Recipient "To:"
     if SendMailNameEditBox then
         SendMailNameEditBox:SetText(chosenGroup.destName)
@@ -6304,7 +6320,12 @@ function ForeverAlts:GetLowAltTopUpList()
                 local sameFaction = (not curFaction) or (not c.faction) or (c.faction == curFaction)
                 if sameFaction then
                     local altMoney = tonumber(c.money) or 0
-                    local deficit = floorCopper - altMoney
+                    local transit = tonumber(c.pendingGoldInTransit) or 0
+                    if transit > 0 and c.pendingGoldSentAt
+                        and (time() - (tonumber(c.pendingGoldSentAt) or 0)) > (30 * 86400) then
+                        transit = 0
+                    end
+                    local deficit = floorCopper - (altMoney + transit)
                     if deficit >= 100 and (senderMoney - deficit - postage) >= reserveCopper then
                         table.insert(list, {
                             key = k,
@@ -6312,6 +6333,7 @@ function ForeverAlts:GetLowAltTopUpList()
                             classFile = c.classFile or c.class or "WARRIOR",
                             level = tonumber(c.level) or 1,
                             currentMoney = altMoney,
+                            inTransit = transit,
                             deficit = deficit,
                         })
                     end
@@ -6381,12 +6403,29 @@ function ForeverAlts:FillSendMailGoldTopUp(targetAltKey, isSimulated)
                 break
             end
         end
+    elseif self.activeTopUpDraft and #list > 1 then
+        local curBoxText = SendMailNameEditBox and SendMailNameEditBox.GetText and SendMailNameEditBox:GetText() or ""
+        if curBoxText == self.activeTopUpDraft.name then
+            for idx, entry in ipairs(list) do
+                if entry.key == self.activeTopUpDraft.key or entry.name == self.activeTopUpDraft.name then
+                    chosen = list[(idx % #list) + 1]
+                    break
+                end
+            end
+        end
     end
 
     if self:IsCurrentPlayer(chosen.name) or self:IsCurrentPlayer(chosen.key) then
         self:Print("|cffff4444[Mail Router]|r Cannot route mail to the character currently logged in.|r")
         return false, "Cannot mail to self"
     end
+
+    self.activeTopUpDraft = {
+        key = chosen.key,
+        name = chosen.name,
+        amount = chosen.deficit,
+        classFile = chosen.classFile,
+    }
 
     if not isSimulated then
         if SendMailNameEditBox then
@@ -6423,6 +6462,31 @@ function ForeverAlts:FillSendMailGoldTopUp(targetAltKey, isSimulated)
     end
 
     return true, chosen.name, chosen.deficit
+end
+
+function ForeverAlts:ConfirmSentGoldTopUp()
+    local draft = self.activeTopUpDraft
+    self.activeTopUpDraft = nil
+    if not draft then
+        return false, nil
+    end
+
+    if ForeverAltsDB and ForeverAltsDB.characters then
+        local char = ForeverAltsDB.characters[draft.key]
+        if not char and self.FindCharacter then
+            char = self:FindCharacter(draft.name)
+        end
+        if char then
+            char.pendingGoldInTransit = (tonumber(char.pendingGoldInTransit) or 0) + (tonumber(draft.amount) or 0)
+            char.pendingGoldSentAt = time()
+        end
+    end
+
+    if self.UpdateMailAutoFillButton then
+        self:UpdateMailAutoFillButton()
+    end
+
+    return true, draft
 end
 
 -- ----------------------------------------------------------------------------

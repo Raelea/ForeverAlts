@@ -5411,6 +5411,61 @@ function ForeverAlts:RunSelfTest()
         Assert(SendMailMoney.copper == 4800,
             "TopUp: Sets SendMailMoney copper to 4800")
 
+        -- Clicking [ TOP UP ] again without sending cycles to next alt
+        local cycOk, cycName, cycAmt = self:FillSendMailGoldTopUp()
+        Assert(cycOk == true and cycName == "SkinnerAlt-Forever" and cycAmt == 3800,
+            "TopUp: Clicking Top-Up again before sending cycles to next alt (SkinnerAlt 3800c)")
+
+        -- Confirming sent gold top-up records in-transit gold and advances queue to next alt
+        self:FillSendMailGoldTopUp("HerbAlt-Forever")
+        local confOk, confDraft = self:ConfirmSentGoldTopUp()
+        Assert(confOk == true and confDraft ~= nil and confDraft.name == "HerbAlt-Forever",
+            "TopUp: ConfirmSentGoldTopUp consumes active HerbAlt draft")
+        Assert(econDB.characters["HerbAlt-Forever"].pendingGoldInTransit == 4800
+            and econDB.characters["HerbAlt-Forever"].pendingGoldSentAt ~= nil,
+            "TopUp: Records 4800c pendingGoldInTransit on HerbAlt immediately after send")
+
+        local afterSend1 = self:GetLowAltTopUpList()
+        Assert(#afterSend1 == 1 and afterSend1[1].name == "SkinnerAlt-Forever",
+            "TopUp: Immediately removes funded HerbAlt from queue leaving SkinnerAlt next")
+
+        local nextOk, nextName, nextAmt = self:FillSendMailGoldTopUp()
+        Assert(nextOk == true and nextName == "SkinnerAlt-Forever" and nextAmt == 3800,
+            "TopUp: Next FillSendMailGoldTopUp automatically fills SkinnerAlt (3800c)")
+        local conf2Ok = self:ConfirmSentGoldTopUp()
+        Assert(conf2Ok == true and #self:GetLowAltTopUpList() == 0,
+            "TopUp: Sending to SkinnerAlt empties queue when all alts are funded")
+        self:UpdateMailAutoFillButton()
+        Assert(self.mailTopUpButton:IsShown() == false,
+            "TopUp: Hides [ TOP UP ] button once all alts have received or have in-transit top-up")
+
+        -- ScanMailInbox clears pendingGoldInTransit when alt loots mail (0 inbox money)
+        local oldGetInboxNum = GetInboxNumItems
+        local oldGetInboxHdr = GetInboxHeaderInfo
+        self.curPlayerFullName = "HerbAlt-Forever"
+        self.curPlayerKey = "HerbAlt-Forever"
+        GetInboxNumItems = function() return 1 end
+        GetInboxHeaderInfo = function() return nil, nil, "RichMain", "Top-Up", 4800, 0, 29 end
+        self:ScanMailInbox()
+        Assert(econDB.characters["HerbAlt-Forever"].pendingGoldInTransit == 4800,
+            "TopUp: ScanMailInbox preserves 4800c pendingGoldInTransit while unopened gold mail sits in inbox")
+        GetInboxNumItems = function() return 0 end
+        GetInboxHeaderInfo = function() return nil end
+        self:ScanMailInbox()
+        Assert(econDB.characters["HerbAlt-Forever"].pendingGoldInTransit == nil,
+            "TopUp: ScanMailInbox clears pendingGoldInTransit once alt loots mailbox")
+        GetInboxNumItems = oldGetInboxNum
+        GetInboxHeaderInfo = oldGetInboxHdr
+        self.curPlayerFullName = "RichMain-Forever"
+        self.curPlayerKey = "RichMain-Forever"
+
+        -- Reset in-transit fields to verify sender reserve protection
+        econDB.characters["HerbAlt-Forever"].pendingGoldInTransit = nil
+        econDB.characters["HerbAlt-Forever"].pendingGoldSentAt = nil
+        econDB.characters["SkinnerAlt-Forever"].pendingGoldInTransit = nil
+        econDB.characters["SkinnerAlt-Forever"].pendingGoldSentAt = nil
+        self.activeTopUpDraft = nil
+
         -- Reserve protection: if sender only has 1g 10s (reserve 1g), cannot send 48s
         GetMoney = function() return 11000 end
         local lowTight = self:GetLowAltTopUpList()
@@ -5448,6 +5503,8 @@ function ForeverAlts:RunSelfTest()
         self.GetItemInfo = prevGetItemInfo
         self.curPlayerKey = prevPlayerKey
         self.curPlayerFullName = prevPlayerFull
+        self.activeTopUpDraft = nil
+        self._lastTopUpSendTime = nil
         ForeverAltsDB = prevEconDB; ForeverAltsDB = ForeverAltsDB
         self:UpdateMailAutoFillButton()
     end
