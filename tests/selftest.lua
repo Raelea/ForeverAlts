@@ -3011,7 +3011,8 @@ function ForeverAlts:RunSelfTest()
     -- 4) Recipes: learnable -> alt (never Bank Alt as learner); unneeded/known -> Bank Alt
     self:ToggleCharacterMailStream(muleChar, "ore", true)
     local oldGetInfo23n = self.GetItemInfo
-    self.GetItemInfo = function(_, id)
+    self.GetItemInfo = function(selfOrID, itemID)
+        local id = (type(selfOrID) == "table" and itemID) or selfOrID
         if id == 88001 then
             return "Plans: Iron Shield", "item:88001", 2, 30, 0, "Recipe", "Blacksmithing", 1, "", "", 10, 9, 4, 0
         elseif id == 88002 then
