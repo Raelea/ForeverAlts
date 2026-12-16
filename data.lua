@@ -54,7 +54,7 @@ ForeverAlts.WHATS_NEW = {
                 "Auto-Sync Chat Layout to All Alts: Pick a master alt in Settings or run /falts syncchat <alt|now|off> to auto-apply your chat tabs, fonts, colors, groups, channels, and positions on alt login (with combat deferral & edit detection).",
                 "Chat Layout Cloner Fixes: Excluded & auto-cleaned Blizzard's Voice Transcription (ChatFrame3) window, fixed modern WoW boolean handling so copied chat windows stay interactable, preserved dock tab order 2+, and guarded fontSize = 0.",
                 "Smart Full-Stack Mail & Profit Guard: Holds partial White Leather/Herbs/Ore until full stacks (Shift-Click Auto-Fill to flush partials; Green+ rares always send) and blocks any mail that costs more postage (30c) than vendor value.",
-                "Low-Alt Petty Cash Top-Up: Auto-shows a [ TOP UP (N) ] button at the mailbox when you have spare gold above 1g to fund same-faction alts below 50s (/falts topup <silver|off>).",
+                "Low-Alt Petty Cash Top-Up: Auto-shows a [ TOP UP (N) ] button at the mailbox when you have spare gold above 1g to fund same-faction alts below 50s — tracks in-transit gold, advances automatically to the next alt on send, and lets repeated clicks cycle alts (/falts topup <silver|fill|off>).",
                 "Multi-Version What's New History: Keeps the latest 4 releases divided by version headers in a scrollable window.",
             },
         },

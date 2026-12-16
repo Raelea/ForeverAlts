@@ -38,6 +38,8 @@ You can assign characters with crafting professions as recipients for the releva
 
 - **Mage Comprehension Scrolls (Tiers 1–4)**: Designate a single alt via `[ MAGE SCROLLS ]` in the Mail Routing dialog or `/falts scrolls <alt>` to automatically receive both untranslated world drops (`Scroll: ...`) and deciphered Comprehension Scrolls, even when *Auto-Mail Consumables* is disabled.
 - **Multi-Select Mail Streams & Bank Overflow**: Configure multiple checkboxes per character (`Cloth`, `Herbs`, `Ore & Stone`, `Leather & Hides`, `Enchanting Mats`, `Gems / Elemental / Misc`, `BoE Gear (Green+)`, `Lockboxes`, `Bank Overflow`, `Exclude`). Bank alts automatically catch unassigned/unneeded items and overflow from maxed (`300`) crafters (`/falts overflowbank`), unneeded/duplicate recipes route to Bank while learnable recipes route to crafters, and White gear always stays safely in your bags.
+- **Smart Full-Stack Gathering Hold & Postage Profit Guard**: Partial Common/White stacks of **Leather**, **Herbs**, and **Ore & Stone** are held until full (`mailFullStacksOnly`, ON by default; toggle in Tab 7 or `/falts fullstacks [on|off]`) to minimize `30c`-per-slot postage, while **Green+ rare mats** and **Cloth** bypass the hold. Hold **Shift + Left-Click** on `[ AUTO-FILL ]` anytime to flush profitable partials when leaving a zone. Meanwhile, the **Postage Profit Guard** (`mailProfitGuard`, ON by default; `/falts profitguard [on|off]`) blocks mailing any stack whose vendor value is `<= 30c` (even on Shift-flush) while exempting `0c`-vendor valuables (Enchanting mats, Lockboxes, Mage Scrolls) and learnable recipes.
+- **Low-Alt Petty Cash Top-Up**: When logged into an alt with spare gold above your `1g` reserve and same-faction alts sit below your `50s` floor, a `[ TOP UP (N) ]` button appears on `SendMailFrame` to pre-fill recipient and exact deficit. Tracks in-transit gold on send (`pendingGoldInTransit`), auto-advances to the next low alt, supports click-to-cycle before sending, and clears automatically when looted (`/falts topup <silver|fill|off>`).
 - The mailing route feature is deliberately straightforward: configure who should receive what, and let your characters work together instead of leaving useful materials scattered across your roster.
 
 ### Character and Progression Tracking
@@ -108,11 +110,12 @@ ForeverAlts provides a focused, retro-terminal dashboard with 8 dedicated tabs:
    - Crafting trade cooldowns (Transmutes, Mooncloth, Salt Shaker) and raid/dungeon instance reset timers.
 
 7. **Mail Routing (`/falts 7`)**:
-   - Automated supply chain routing: 1-click `[ AUTO-FILL ]` button at mailboxes to attach matching crafting materials and set the correct alt recipient.
+   - Automated supply chain routing with an **Active Mail Routing Summary** banner (including one-click `Full Stacks (Mats)` and `Overflow Maxed (300)` toggles).
+   - 1-click `[ AUTO-FILL ]` button at mailboxes (with **Shift+Left-Click** partial flush, live `30c`/slot postage telemetry, and `> 30c` Postage Profit Guard) plus `[ TOP UP (N) ]` for funding low alts.
    - Includes cross-faction safety guards and a customizable `/falts mailignore` list.
 
 8. **Settings & Preferences (`/falts 8` or `/falts config`)**:
-   - Integrated configuration panel to adjust CRT themes, UI scaling, font sizes, chat layouts, and alert digests.
+   - Integrated configuration panel to adjust CRT themes, UI scaling, font sizes, alert digests, **Chat Layout Cloner & Auto-Sync to All Alts** (`/falts syncchat`), and the scrollable multi-version **What's New** history popup (`/falts whatsnew`).
 
 ---
 
@@ -132,6 +135,7 @@ You can type commands into the in-game chat (`/falts`, `/foreveralts`, or `/fa` 
 | `/falts scale <val>` | Adjust UI scale (`0.8` to `1.45`) |
 | `/falts font <size>` | Set monospace font size (`12` to `24`) |
 | `/falts copychat <alt>` | Copy chat window layout and channels from another character |
+| `/falts syncchat <alt\|now\|off>` | Designate a master chat source to auto-sync to all alts on login (`now` to re-sync all, `off` to disable) |
 | `/falts sort <col>` | Sort table by column (`name`, `level`, `xp`, `rested`, `bonus`, `progress`, `cap`, `loc`, `waste`, `gold`) |
 | `/falts filter <query>`| Filter characters by faction, level, class, or profession |
 | `/falts clear` | Clear the active search filter |
@@ -148,6 +152,9 @@ You can type commands into the in-game chat (`/falts`, `/foreveralts`, or `/fa` 
 | `/falts mailunignore <item>` | Remove an item from the mail ignore list |
 | `/falts mailconsumables` | Toggle auto-routing of food/water/potions (safe by default) |
 | `/falts overflowbank` | Toggle overflowing maxed (`300`) crafter materials to Bank Alt |
+| `/falts fullstacks [on\|off]` | Toggle holding partial White Leather/Herbs/Ore until full stacks |
+| `/falts profitguard [on\|off]` | Toggle blocking mail whose vendor value is `<= 30c` postage |
+| `/falts topup <silver\|fill\|off>` | View low-alt gold queue, set silver floor, pre-fill `[ TOP UP ]`, or disable |
 | `/falts sortbags` | Trigger bag auto-sort and consolidation |
 | `/falts sortbtn [reset]` | Toggle `[S]` sort button on bags (or reset auto-detection) |
 | `/falts tooltip [mail\|reset]` | Toggle alt count tooltips, mail router tags, or reset auto-detection |
@@ -193,7 +200,7 @@ Choose your preferred retro visual aesthetic from `/falts config` or via `/falts
 <details>
 <summary><strong>Under the Hood (For Developers &amp; Power Users)</strong></summary>
 
-- **Automated CI Quality Gate**: Every push and release tag runs `Luacheck` (0 warnings, 0 errors) plus a headless **Lua 5.1 test suite** (`1,132` core assertions in `tests/selftest.lua` and `32` character-saving regression tests in `tests/character_saving.lua`) — and players can run `/falts selftest` live in-game.
+- **Automated CI Quality Gate**: Every push and release tag runs `Luacheck` (0 warnings, 0 errors) plus a headless **Lua 5.1 test suite** (`1,270` core assertions in `tests/selftest.lua` and `32` character-saving regression tests in `tests/character_saving.lua`) — and players can run `/falts selftest` live in-game.
 - **Built-in Profiler & Diagnostics**: Run `/falts perf` to benchmark `Render()` with `debugprofilestop()` and report live addon memory usage, or `/falts diagnostics [alt]` to inspect saved snapshots and bounded API/event traces.
 - **Zero-Taint Combat Safety**: ESC window dismissal uses Blizzard's native `UISpecialFrames` system (avoiding `ADDON_ACTION_BLOCKED` protected key overrides), and UI show/hide/layout changes defer safely while `InCombatLockdown()` is active.
 - **Modern WoW Forever APIs & Low GC**: Uses `C_Item`, `C_Spell`, `C_Container`, `BackdropTemplateMixin`, hardware-accelerated `CooldownFrameTemplate` radial gauges, reusable scratch buffers to minimize garbage collection churn, a reentrancy-guarded dedicated tooltip scanner (`CLIAltsScanTip`), and dual `ForeverAltsDB` / `CLIAltsDB` SavedVariables compatibility.
@@ -207,8 +214,9 @@ Choose your preferred retro visual aesthetic from `/falts config` or via `/falts
 1. Download the latest release from [CurseForge](https://www.curseforge.com/wow/addons/foreveralts) or [GitHub Releases](https://github.com/nasroht/ForeverAlts/releases).
 2. Extract the `ForeverAlts` folder into your World of Warcraft AddOns directory:
    ```text
-   World of Warcraft\_classic_beta_\Interface\AddOns\ForeverAlts
+   World of Warcraft\_forever_\Interface\AddOns\ForeverAlts
    ```
+   *(Or `World of Warcraft\_classic_beta_\Interface\AddOns\ForeverAlts` if running the legacy beta client folder.)*
 3. Ensure the folder is named `ForeverAlts` and contains `ForeverAlts.toc`, `data.lua`, `theme.lua`, `minimap.lua`, `ui.lua`, and `core.lua`.
 4. Launch World of Warcraft, enable **ForeverAlts** in your AddOns menu, and log into any character.
 5. Type `/falts` or click the minimap button to launch your dashboard!
