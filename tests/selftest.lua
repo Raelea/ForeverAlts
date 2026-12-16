@@ -1593,6 +1593,8 @@ function ForeverAlts:RunSelfTest()
         Assert(sd.btnChatSource ~= nil, "SettingsUI: Has Chat Source dropdown button")
         Assert(sd.btnChatCopy ~= nil, "SettingsUI: Has Copy Chat Layout button")
         Assert(sd.btnChatSave ~= nil, "SettingsUI: Has Save Current Chat button")
+        Assert(sd.btnChatAutoSync ~= nil, "SettingsUI: Has Auto-Sync All Alts toggle button")
+        Assert(sd.btnChatSyncReset ~= nil, "SettingsUI: Has Re-Sync All Alts button")
         Assert(sd.chatStatus ~= nil, "SettingsUI: Has Chat Status label")
 
         -- Test clicking theme button (e.g. Amber)
@@ -4049,7 +4051,7 @@ function ForeverAlts:RunSelfTest()
     -- 31. Chat Layout Cloner Engine (Feature 16)
     -- ------------------------------------------------------------------------
     do
-        -- 31a. CaptureChatSettings captures current chat frames into DB
+        -- 31a. CaptureChatSettings captures current chat frames into DB (excluding Voice)
         local testCharKey = self:GetCharacterKey()
         ForeverAltsDB.characters[testCharKey] = ForeverAltsDB.characters[testCharKey] or {
             name = "SelftestHero",
@@ -4060,12 +4062,18 @@ function ForeverAlts:RunSelfTest()
         }
         local capOk, capWins = self:CaptureChatSettings(testCharKey)
         Assert(capOk == true, "ChatCloner: CaptureChatSettings succeeds for valid character")
-        Assert(capWins >= 2, "ChatCloner: CaptureChatSettings captures at least 2 default mock chat windows")
+        Assert(capWins == 2, "ChatCloner: CaptureChatSettings captures 2 active non-Voice mock chat windows")
         local capturedChar = ForeverAltsDB.characters[testCharKey]
         Assert(capturedChar.chatSettings ~= nil, "ChatCloner: chatSettings table created on character")
+        Assert(capturedChar.chatSettings.version == 2, "ChatCloner: snapshot version is 2")
         Assert(capturedChar.chatSettings.windows ~= nil, "ChatCloner: windows table populated")
         Assert(capturedChar.chatSettings.windows[1] ~= nil, "ChatCloner: Window 1 (General) exists in snapshot")
         Assert(capturedChar.chatSettings.windows[1].name == "General", "ChatCloner: Window 1 name is 'General'")
+        Assert(capturedChar.chatSettings.windows[1].docked == true, "ChatCloner: Window 1 is docked")
+        Assert(capturedChar.chatSettings.windows[1].dockIndex == 1, "ChatCloner: Window 1 dockIndex is 1")
+        Assert(capturedChar.chatSettings.windows[2] ~= nil, "ChatCloner: Window 2 (Combat Log) exists in snapshot")
+        Assert(capturedChar.chatSettings.windows[2].dockIndex == 2, "ChatCloner: Window 2 dockIndex is 2")
+        Assert(capturedChar.chatSettings.windows[3] == nil, "ChatCloner: Window 3 (Voice) is excluded from snapshot")
         Assert(#capturedChar.chatSettings.windows[1].messages > 0, "ChatCloner: Window 1 has registered messages")
         Assert(#capturedChar.chatSettings.windows[1].channels > 0, "ChatCloner: Window 1 has registered channels")
 
@@ -4078,15 +4086,16 @@ function ForeverAlts:RunSelfTest()
             classFile = "MAGE",
             level = 45,
             chatSettings = {
+                version = 2,
                 timestamp = time() - 100,
-                numWindows = 3,
+                numWindows = 4,
                 windows = {
                     [1] = {
                         index = 1,
                         name = "MageMain",
                         fontSize = 18,
                         r = 1, g = 1, b = 1, alpha = 0.9,
-                        shown = true, locked = true, docked = true,
+                        shown = true, locked = true, docked = true, dockIndex = 1, uninteractable = false,
                         messages = { "SAY", "WHISPER", "GUILD" },
                         channels = { "General - Zone", "Trade - City" },
                         point = "BOTTOMLEFT", relativeTo = "UIParent", relativePoint = "BOTTOMLEFT",
@@ -4096,19 +4105,28 @@ function ForeverAlts:RunSelfTest()
                         index = 2,
                         name = "Combat",
                         fontSize = 12,
-                        shown = true, locked = true, docked = true,
+                        shown = false, locked = true, docked = true, dockIndex = 2, uninteractable = false,
                         messages = { "COMBAT" }, channels = {},
-                        point = "BOTTOMLEFT", relativeTo = "UIParent", relativePoint = "BOTTOMLEFT",
-                        x = 40, y = 60, width = 450, height = 220,
+                        point = "BOTTOMLEFT", relativeTo = "ChatFrame1", relativePoint = "BOTTOMLEFT",
+                        x = 0, y = 0, width = 450, height = 220,
                     },
-                    [3] = {
-                        index = 3,
+                    [4] = {
+                        index = 4,
                         name = "Loot & Spam",
                         fontSize = 14,
-                        shown = true, locked = true, docked = false,
+                        shown = true, locked = true, docked = false, uninteractable = false,
                         messages = { "LOOT", "MONEY" }, channels = {},
                         point = "BOTTOMRIGHT", relativeTo = "UIParent", relativePoint = "BOTTOMRIGHT",
                         x = -40, y = 60, width = 350, height = 180,
+                    },
+                    [5] = {
+                        index = 5,
+                        name = "Whisper",
+                        fontSize = 15,
+                        shown = false, locked = true, docked = true, dockIndex = 3, uninteractable = false,
+                        messages = { "WHISPER" }, channels = {},
+                        point = "TOPLEFT", relativeTo = "ChatFrame1", relativePoint = "TOPLEFT",
+                        x = 0, y = 0, width = 450, height = 220,
                     },
                 },
             },
@@ -4117,7 +4135,7 @@ function ForeverAlts:RunSelfTest()
         local profiles = self:GetChatProfilesList()
         Assert(#profiles >= 2, "ChatCloner: GetChatProfilesList returns all characters with chat snapshots")
         Assert(profiles[1].key == altKey, "ChatCloner: Other alts are prioritized at top of profiles list")
-        Assert(profiles[1].numWindows == 3, "ChatCloner: Alt profile reports 3 windows")
+        Assert(profiles[1].numWindows == 4, "ChatCloner: Alt profile reports 4 windows")
 
         -- 31c. CopyChatSettings applies settings to mock chat frames and persists
         local copyOk, copyMsg = self:CopyChatSettings(altKey, testCharKey)
@@ -4126,7 +4144,19 @@ function ForeverAlts:RunSelfTest()
         Assert(mockChatState[1].name == "MageMain", "ChatCloner: Window 1 renamed to MageMain")
         Assert(mockChatState[1].fontSize == 18, "ChatCloner: Window 1 fontSize updated to 18")
         Assert(#mockChatState[1].messages == 3, "ChatCloner: Window 1 messages updated")
-        Assert(mockChatState[3].name == "Loot & Spam", "ChatCloner: Window 3 name set to Loot & Spam")
+        Assert(mockChatState[1].uninteractable == false, "ChatCloner: Window 1 remains interactable")
+        Assert(mockChatState[1].locked == true, "ChatCloner: Window 1 remains locked")
+        Assert(mockChatState[2].name == "Combat", "ChatCloner: Window 2 renamed to Combat")
+        Assert(mockChatState[2].docked == 2, "ChatCloner: Window 2 docked at index 2")
+        Assert(mockChatState[2].uninteractable == false, "ChatCloner: Window 2 remains interactable")
+        Assert(mockChatState[3].name == "Voice", "ChatCloner: Window 3 (Voice) preserved and untouched")
+        Assert(mockChatState[3].shown == false and mockChatState[3].docked == nil, "ChatCloner: Window 3 (Voice) stays hidden and undocked")
+        Assert(mockChatState[4].name == "Loot & Spam", "ChatCloner: Window 4 name set to Loot & Spam")
+        Assert(mockChatState[4].shown == true and mockChatState[4].docked == nil, "ChatCloner: Window 4 stays floating and visible")
+        Assert(mockChatState[4].locked == true and mockChatState[4].uninteractable == false, "ChatCloner: Window 4 preserves locked and interactable states")
+        Assert(mockChatState[5].name == "Whisper", "ChatCloner: Window 5 name set to Whisper")
+        Assert(mockChatState[5].docked == 3, "ChatCloner: Window 5 docked at contiguous index 3")
+        Assert(mockChatState[5].uninteractable == false and mockChatState[5].locked == true, "ChatCloner: Window 5 remains interactable and locked")
 
         -- 31d. Settings Dialog Chat UI Interaction
         self:ShowSettingsDialog()
@@ -4159,6 +4189,172 @@ function ForeverAlts:RunSelfTest()
         SlashCmdList["CLIALTS"]("savechat")
 
         sdChat:Hide()
+
+        -- 31e. Regressions: Voice self-healing, legacy v1 dock recovery, fontSize=0 guard, surplus close, combat guard
+        mockChatState[1].uninteractable = true
+        mockChatState[1].fontSize = 16
+        mockChatState[3].shown = true
+        mockChatState[3].docked = 5
+        mockChatState[3].uninteractable = true
+
+        local legacyKey = "LegacyAlt-Forever"
+        ForeverAltsDB.characters[legacyKey] = {
+            name = "LegacyAlt",
+            fullName = legacyKey,
+            class = "Paladin",
+            classFile = "PALADIN",
+            level = 20,
+            chatSettings = {
+                timestamp = time() - 50,
+                numWindows = 4,
+                windows = {
+                    [1] = {
+                        index = 1, name = "General", fontSize = 0,
+                        shown = false, locked = true, docked = true, uninteractable = false,
+                        messages = { "SAY" }, channels = {},
+                    },
+                    [2] = {
+                        index = 2, name = "Combat Log", fontSize = 15,
+                        shown = false, locked = true, docked = false, relativeTo = "ChatFrame1", uninteractable = false,
+                        messages = { "COMBAT" }, channels = {},
+                    },
+                    [3] = {
+                        index = 3, name = "Voice", fontSize = 14,
+                        shown = false, locked = true, docked = false, uninteractable = false,
+                        messages = { "VOICE_TEXT" }, channels = {},
+                    },
+                    [4] = {
+                        index = 4, name = "Loot", fontSize = 15,
+                        shown = false, locked = true, docked = false, relativeTo = "ChatFrame1", uninteractable = false,
+                        messages = { "LOOT" }, channels = {},
+                    },
+                },
+            },
+        }
+
+        -- Legacy profile count excludes Voice
+        local legacyProfiles = self:GetChatProfilesList()
+        local legacyProfileFound = nil
+        for _, p in ipairs(legacyProfiles) do
+            if p.key == legacyKey then legacyProfileFound = p; break end
+        end
+        Assert(legacyProfileFound ~= nil and legacyProfileFound.numWindows == 3, "ChatCloner: Legacy profile excludes Voice window from count")
+
+        -- Surplus target window cleanup
+        mockChatState[6] = {
+            name = "ExtraSpam", fontSize = 14, r = 1, g = 1, b = 1, alpha = 1,
+            shown = true, locked = true, docked = 4, uninteractable = false,
+            messages = { "SAY" }, channels = {},
+        }
+        if _G["ChatFrame6"] then _G["ChatFrame6"]:Show() end
+
+        local legOk, _ = self:CopyChatSettings(legacyKey, testCharKey)
+        Assert(legOk == true, "ChatCloner: CopyChatSettings succeeds on legacy v1 snapshot")
+        Assert(mockChatState[3].shown == false and mockChatState[3].docked == nil and mockChatState[3].uninteractable == false,
+            "ChatCloner: Self-heals stuck Voice Transcription frame (hidden, undocked, interactable)")
+        Assert(mockChatState[1].shown == true and mockChatState[1].uninteractable == false,
+            "ChatCloner: Window 1 stays visible and interactable")
+        Assert(mockChatState[1].fontSize == 16, "ChatCloner: fontSize = 0 in source does not zero out target fontSize")
+        Assert(mockChatState[2].docked == 2 and mockChatState[2].uninteractable == false,
+            "ChatCloner: Legacy v1 Combat Log recovered as docked tab 2")
+        Assert(mockChatState[4].docked == 3 and mockChatState[4].uninteractable == false,
+            "ChatCloner: Legacy v1 Loot tab recovered as docked tab 3")
+        Assert(mockChatState[5].shown == false and mockChatState[5].docked == nil,
+            "ChatCloner: Surplus window 5 closed when absent from legacy source")
+        Assert(mockChatState[6].shown == false and mockChatState[6].docked == nil,
+            "ChatCloner: Surplus window 6 closed when absent from legacy source")
+
+        -- Combat lockdown guard
+        local oldInCombat = InCombatLockdown
+        InCombatLockdown = function() return true end
+        local cbtOk, cbtMsg = self:CopyChatSettings(altKey, testCharKey)
+        InCombatLockdown = oldInCombat
+        Assert(cbtOk == false and type(cbtMsg) == "string" and cbtMsg:lower():find("combat") ~= nil,
+            "ChatCloner: Rejects CopyChatSettings safely during combat lockdown")
+
+        -- 31f. Chat Auto-Sync to All Alts
+        local asEnabled0, asMaster0, asRev0 = self:GetChatAutoSyncConfig()
+        Assert(asEnabled0 == false and asMaster0 == nil and asRev0 == 0,
+            "ChatAutoSync: Starts disabled with revision 0")
+
+        local asOk, asMsg = self:SetChatAutoSync(true, altKey)
+        Assert(asOk == true and type(asMsg) == "string" and asMsg:find("Auto%-Sync ON") ~= nil,
+            "ChatAutoSync: SetChatAutoSync(true, altKey) succeeds")
+
+        local asEnabled1, asMaster1, asRev1 = self:GetChatAutoSyncConfig()
+        Assert(asEnabled1 == true and asMaster1 == altKey and asRev1 >= 1,
+            "ChatAutoSync: Persists enabled state, master source, and revision")
+        local testCharRec = ForeverAltsDB.characters[testCharKey]
+        Assert(testCharRec.chatSyncedFrom == altKey and testCharRec.chatSyncedRevision == asRev1,
+            "ChatAutoSync: Immediately syncs current non-master alt and stamps revision")
+        Assert(mockChatState[1].name == "MageMain",
+            "ChatAutoSync: Applied master layout window name to current character")
+
+        -- Already synced at this revision: MaybeAutoSyncChatOnLogin should no-op
+        local noopSynced = self:MaybeAutoSyncChatOnLogin(testCharKey)
+        Assert(noopSynced == false,
+            "ChatAutoSync: Skips redundant sync when revision already matches")
+
+        -- ForceResyncAllAltsChat bumps revision and re-syncs current alt
+        local rsOk = self:ForceResyncAllAltsChat()
+        local _, _, asRev2 = self:GetChatAutoSyncConfig()
+        Assert(rsOk == true and asRev2 == asRev1 + 1 and testCharRec.chatSyncedRevision == asRev2,
+            "ChatAutoSync: ForceResyncAllAltsChat bumps revision and re-applies to current alt")
+
+        -- Signature diff detection on master capture
+        self:CaptureChatSettings(altKey)
+        local _, _, revAfterFirstCap = self:GetChatAutoSyncConfig()
+        self:CaptureChatSettings(altKey)
+        local _, _, revAfterIdenticalCap = self:GetChatAutoSyncConfig()
+        Assert(revAfterIdenticalCap == revAfterFirstCap,
+            "ChatAutoSync: Identical master CaptureChatSettings does not bump revision")
+
+        mockChatState[1].fontSize = 20
+        self:CaptureChatSettings(altKey)
+        local _, _, revAfterChangeCap = self:GetChatAutoSyncConfig()
+        Assert(revAfterChangeCap == revAfterIdenticalCap + 1,
+            "ChatAutoSync: Layout change on master CaptureChatSettings increments revision")
+
+        -- Combat deferral on login auto-sync
+        testCharRec.chatSyncedRevision = nil
+        InCombatLockdown = function() return true end
+        local deferOk = self:MaybeAutoSyncChatOnLogin(testCharKey)
+        InCombatLockdown = oldInCombat
+        Assert(deferOk == false and self.pendingChatAutoSync == true,
+            "ChatAutoSync: Defers login sync cleanly during combat lockdown")
+
+        local postCombatOk = self:MaybeAutoSyncChatOnLogin(testCharKey)
+        Assert(postCombatOk == true and self.pendingChatAutoSync == nil and testCharRec.chatSyncedRevision == revAfterChangeCap,
+            "ChatAutoSync: Applies deferred login sync after combat ends")
+
+        -- Settings UI Auto-Sync & Re-Sync buttons + slash commands
+        self:ShowSettingsDialog()
+        local sdSync = _G["CLIAltsSettingsDialog"]
+        sdSync.selectedChatSource = altKey
+        self:UpdateSettingsDialog()
+        Assert(sdSync.btnChatAutoSync.label:GetText():find("Auto%-Sync All Alts: ON") ~= nil,
+            "ChatAutoSync: Settings button displays ON status with master name")
+
+        sdSync.btnChatSyncReset:GetScript("OnClick")(sdSync.btnChatSyncReset)
+        local _, _, revAfterBtn = self:GetChatAutoSyncConfig()
+        Assert(revAfterBtn == revAfterChangeCap + 1,
+            "ChatAutoSync: Clicking Re-Sync All Alts button bumps revision")
+
+        sdSync.btnChatAutoSync:GetScript("OnClick")(sdSync.btnChatAutoSync)
+        local enAfterToggleOff = self:GetChatAutoSyncConfig()
+        Assert(enAfterToggleOff == false,
+            "ChatAutoSync: Clicking Auto-Sync button when ON disables Auto-Sync")
+
+        SlashCmdList["CLIALTS"]("syncchat")
+        SlashCmdList["CLIALTS"]("syncchat MageAlt")
+        local enSlashOn = self:GetChatAutoSyncConfig()
+        Assert(enSlashOn == true, "ChatAutoSync: /falts syncchat MageAlt enables Auto-Sync")
+        SlashCmdList["CLIALTS"]("syncchat now")
+        SlashCmdList["CLIALTS"]("syncchat off")
+        local enSlashOff = self:GetChatAutoSyncConfig()
+        Assert(enSlashOff == false and self.pendingChatAutoSync == nil,
+            "ChatAutoSync: /falts syncchat off disables Auto-Sync")
+        sdSync:Hide()
     end
 
     -- 36. Secondary Professions Opt-in Routing (Cooking & First Aid) & Classic Container Link Scanning Tests
@@ -4993,14 +5189,28 @@ function ForeverAlts:RunSelfTest()
 
         -- 42b. Returning account on updated version: shows once
         ForeverAltsDB.settings.tourDone = true
-        ForeverAltsDB.settings.lastSeenVersion = "1.4.2"
+        ForeverAltsDB.settings.lastSeenVersion = "1.4.3"
         Assert(self:ShouldShowWhatsNewPopup() == true,
-            "WhatsNew: Triggers once when account upgrades from 1.4.2 to current version")
+            "WhatsNew: Triggers once when account upgrades from 1.4.3 to current version")
+
+        local versionsAll = self:GetWhatsNewVersions()
+        Assert(#versionsAll >= 2 and #versionsAll <= (self.WHATS_NEW_MAX_VERSIONS or 4)
+            and versionsAll[1].version == "1.4.4",
+            "WhatsNew: GetWhatsNewVersions returns latest N versions capped by WHATS_NEW_MAX_VERSIONS")
+        local versionsCap2 = self:GetWhatsNewVersions(2)
+        Assert(#versionsCap2 == 2 and versionsCap2[1].version == "1.4.4" and versionsCap2[2].version == "1.4.3",
+            "WhatsNew: GetWhatsNewVersions(2) caps history to 2 versions")
 
         local shownOk = self:ShowWhatsNewPopup()
         local wnPopup = self.GetWhatsNewPopup and self:GetWhatsNewPopup()
         Assert(shownOk == true and wnPopup ~= nil and wnPopup:IsShown() == true,
             "WhatsNew: ShowWhatsNewPopup displays dialog")
+        Assert(wnPopup.scrollFrame ~= nil and wnPopup.scrollContent ~= nil,
+            "WhatsNew: Popup uses scrollable container for multi-version history")
+        local wnText = wnPopup and wnPopup.body and wnPopup.body:GetText() or ""
+        Assert(wnText:find("v1%.4%.4") ~= nil and wnText:find("v1%.4%.3") ~= nil
+            and wnText:find("v1%.4%.2") ~= nil and wnText:find("v1%.4%.1") ~= nil,
+            "WhatsNew: Renders history divided by version headers (v1.4.4 through v1.4.1)")
         Assert(tostring(ForeverAltsDB.settings.lastSeenVersion) == tostring(self.VERSION),
             "WhatsNew: Marks lastSeenVersion account-wide when displayed")
 

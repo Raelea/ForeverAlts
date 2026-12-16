@@ -189,9 +189,17 @@ local function CreateDummyFrame(frameType, name, parent, template)
     function frame:StopMovingOrSizing(...) end
     function frame:SetAlpha(a) self.alpha = a end
     function frame:GetAlpha() return self.alpha or 1 end
+    function frame:SetScrollChild(child) self.scrollChild = child end
+    function frame:SetVerticalScroll(v) self.verticalScroll = v end
+    function frame:GetVerticalScroll() return self.verticalScroll or 0 end
+    function frame:GetVerticalScrollRange() return 200 end
+    function frame:UpdateScrollChildRect() end
+    function frame:GetStringHeight() return 240 end
+    function frame:SetWordWrap(...) end
     function frame:CreateFontString(...)
         local fs = CreateDummyFrame("FontString")
         fs.GetStringWidth = function() return 100 end
+        fs.GetStringHeight = function() return 240 end
         fs.SetJustifyH = function() end
         fs.SetJustifyV = function() end
         fs.SetWordWrap = function() end
@@ -223,17 +231,27 @@ for i = 1, NUM_CHAT_WINDOWS do
     local cf = _G["ChatFrame" .. i] or CreateDummyFrame("Frame", "ChatFrame" .. i, UIParent)
     cf.width = 420
     cf.height = 200
+    cf.shown = (i == 1)
+    if i == 3 then
+        cf.isVoiceTranscription = true
+    end
+    local tab = _G["ChatFrame" .. i .. "Tab"] or CreateDummyFrame("Button", "ChatFrame" .. i .. "Tab", cf)
+    tab.shown = (i <= 2)
     mockChatState[i] = mockChatState[i] or {
         name = (i == 1 and "General") or (i == 2 and "Combat Log") or (i == 3 and "Voice") or "",
         fontSize = 14,
         r = 1, g = 1, b = 1, alpha = 1,
-        shown = (i <= 2),
+        shown = (i == 1),
         locked = true,
-        docked = (i == 1),
+        docked = (i == 1 and 1) or (i == 2 and 2) or nil,
         uninteractable = false,
-        messages = (i == 1 and { "SAY", "EMOTE", "YELL", "GUILD", "PARTY" }) or (i == 2 and { "COMBAT" }) or {},
+        messages = (i == 1 and { "SAY", "EMOTE", "YELL", "GUILD", "PARTY" }) or (i == 2 and { "COMBAT" }) or (i == 3 and { "VOICE_TEXT" }) or {},
         channels = (i == 1 and { "General - Zone", "Trade - City", "LocalDefense" }) or {},
     }
+end
+
+local function GetChatFrameIndex(cf)
+    return tonumber(cf and cf.name and cf.name:match("ChatFrame(%d+)"))
 end
 
 GetChatWindowInfo = GetChatWindowInfo or function(i)
@@ -271,30 +289,105 @@ end
 SetChatWindowAlpha = SetChatWindowAlpha or function(i, a)
     if mockChatState[i] then mockChatState[i].alpha = a end
 end
+-- Real WoW C-APIs evaluate 0 as truthy (`not not val`)
 SetChatWindowShown = SetChatWindowShown or function(i, shown)
-    if mockChatState[i] then mockChatState[i].shown = (shown == 1 or shown == true) end
+    if mockChatState[i] then mockChatState[i].shown = not not shown end
 end
 SetChatWindowLocked = SetChatWindowLocked or function(i, locked)
-    if mockChatState[i] then mockChatState[i].locked = (locked == 1 or locked == true) end
+    if mockChatState[i] then mockChatState[i].locked = not not locked end
+end
+SetChatWindowDocked = SetChatWindowDocked or function(i, docked)
+    if mockChatState[i] then
+        if type(docked) == "number" then
+            mockChatState[i].docked = (docked > 0) and docked or nil
+        elseif docked then
+            mockChatState[i].docked = 1
+        else
+            mockChatState[i].docked = nil
+        end
+    end
 end
 SetChatWindowUninteractable = SetChatWindowUninteractable or function(i, u)
-    if mockChatState[i] then mockChatState[i].uninteractable = (u == 1 or u == true) end
+    if mockChatState[i] then mockChatState[i].uninteractable = not not u end
 end
 ChatFrame_RemoveAllMessageGroups = ChatFrame_RemoveAllMessageGroups or function(cf)
-    local idx = tonumber(cf and cf.name and cf.name:match("ChatFrame(%d+)"))
+    local idx = GetChatFrameIndex(cf)
     if idx and mockChatState[idx] then mockChatState[idx].messages = {} end
 end
 ChatFrame_AddMessageGroup = ChatFrame_AddMessageGroup or function(cf, grp)
-    local idx = tonumber(cf and cf.name and cf.name:match("ChatFrame(%d+)"))
+    local idx = GetChatFrameIndex(cf)
     if idx and mockChatState[idx] then table.insert(mockChatState[idx].messages, grp) end
 end
 ChatFrame_RemoveAllChannels = ChatFrame_RemoveAllChannels or function(cf)
-    local idx = tonumber(cf and cf.name and cf.name:match("ChatFrame(%d+)"))
+    local idx = GetChatFrameIndex(cf)
     if idx and mockChatState[idx] then mockChatState[idx].channels = {} end
 end
 ChatFrame_AddChannel = ChatFrame_AddChannel or function(cf, ch)
-    local idx = tonumber(cf and cf.name and cf.name:match("ChatFrame(%d+)"))
+    local idx = GetChatFrameIndex(cf)
     if idx and mockChatState[idx] then table.insert(mockChatState[idx].channels, ch) end
+end
+FCF_SetWindowName = FCF_SetWindowName or function(cf, name)
+    local idx = GetChatFrameIndex(cf)
+    if idx and mockChatState[idx] then mockChatState[idx].name = name end
+end
+FCF_SetChatWindowFontSize = FCF_SetChatWindowFontSize or function(_, cf, sz)
+    local idx = GetChatFrameIndex(cf)
+    if idx and mockChatState[idx] then mockChatState[idx].fontSize = sz end
+end
+FCF_SetWindowColor = FCF_SetWindowColor or function(cf, r, g, b)
+    local idx = GetChatFrameIndex(cf)
+    if idx and mockChatState[idx] then mockChatState[idx].r = r; mockChatState[idx].g = g; mockChatState[idx].b = b end
+end
+FCF_SetWindowAlpha = FCF_SetWindowAlpha or function(cf, a)
+    local idx = GetChatFrameIndex(cf)
+    if idx and mockChatState[idx] then mockChatState[idx].alpha = a end
+end
+FCF_SetLocked = FCF_SetLocked or function(cf, locked)
+    local idx = GetChatFrameIndex(cf)
+    if idx and mockChatState[idx] then mockChatState[idx].locked = not not locked end
+end
+FCF_SetUninteractable = FCF_SetUninteractable or function(cf, u)
+    local idx = GetChatFrameIndex(cf)
+    if idx and mockChatState[idx] then mockChatState[idx].uninteractable = not not u end
+end
+FCF_DockFrame = FCF_DockFrame or function(cf, dockIndex, sel)
+    local idx = GetChatFrameIndex(cf)
+    if idx and mockChatState[idx] then
+        mockChatState[idx].docked = dockIndex or idx
+        if sel then
+            mockChatState[idx].shown = true
+            cf:Show()
+        end
+    end
+end
+FCF_UnDockFrame = FCF_UnDockFrame or function(cf)
+    local idx = GetChatFrameIndex(cf)
+    if idx and mockChatState[idx] then
+        mockChatState[idx].docked = nil
+        mockChatState[idx].locked = false
+    end
+end
+FCF_SelectDockFrame = FCF_SelectDockFrame or function(cf)
+    local selIdx = GetChatFrameIndex(cf)
+    for k = 1, NUM_CHAT_WINDOWS do
+        if mockChatState[k] and mockChatState[k].docked then
+            mockChatState[k].shown = (k == selIdx)
+            local f = _G["ChatFrame" .. k]
+            if f then
+                if k == selIdx then f:Show() else f:Hide() end
+            end
+        end
+    end
+end
+FCF_Close = FCF_Close or function(cf)
+    local idx = GetChatFrameIndex(cf)
+    if idx and mockChatState[idx] then
+        mockChatState[idx].docked = nil
+        mockChatState[idx].shown = false
+    end
+    if cf and cf.Hide then cf:Hide() end
+    local tab = idx and _G["ChatFrame" .. idx .. "Tab"]
+    if tab and tab.Hide then tab:Hide() end
 end
 FCF_SavePositionAndDimensions = FCF_SavePositionAndDimensions or function(cf) end
 FCF_DockUpdate = FCF_DockUpdate or function() end
@@ -415,7 +508,7 @@ C_AddOns = C_AddOns or {
 }
 IsAddOnLoaded = IsAddOnLoaded or function(name) return false, true end
 GetAddOnMetadata = GetAddOnMetadata or function(addon, field)
-    if field == "Version" then return "1.4.3" end
+    if field == "Version" then return "1.4.4" end
     return nil
 end
 if C_AddOns and not C_AddOns.GetAddOnMetadata then

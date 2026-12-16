@@ -5,6 +5,15 @@ All notable changes to **ForeverAlts** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.4] - 2026-12-16
+
+### Added
+- **Auto-Sync Chat Layout to All Alts**: Designate a master character (Settings → `[ CHAT LAYOUT CLONER ]` or `/falts syncchat <character_name>`) to automatically apply its chat windows, tabs, font sizes, colors, message groups, channels, and positions to every alt upon login via WoW's live Lua API (persisting through server-side `chat-cache.txt` sync). Includes change-signature detection when editing the master character, safe `InCombatLockdown()` deferral until `PLAYER_REGEN_ENABLED`, a `[ Re-Sync All Alts ]` button (`/falts syncchat now`), and `/falts syncchat off`.
+- **Multi-Version "What's New" History**: The What's New popup (`ForeverAltsWhatsNewPopup`) now renders the latest 4 versions (`1.4.4` down to `1.4.1`) in a scrollable panel divided by version headers.
+
+### Fixed
+- **Chat Layout Cloner Voice Window, Clickability & Docking**: Fixed `0` being passed to modern WoW boolean C-APIs (`SetChatWindowShown`, `SetChatWindowLocked`, `SetChatWindowUninteractable`), which previously popped open Blizzard's hidden Voice Transcription (`ChatFrame3`) window and made copied chat windows uninteractable. Now excludes and self-heals `ChatFrame3` (Voice Transcription), preserves multi-tab dock indices (`2+`), recovers docked sub-tabs from legacy v1 snapshots, uses Blizzard `FCF_*` docking/closing helpers cleanly, and guards against `fontSize = 0` and `InCombatLockdown()`.
+
 ## [1.4.3] - 2026-12-16
 
 ### Added

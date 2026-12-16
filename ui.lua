@@ -6635,7 +6635,7 @@ function ForeverAlts:ExecutePromptCommand(input)
         end
 
     elseif cmd == "version" or cmd == "ver" then
-        local ver = tostring(self.VERSION or "1.4.3")
+        local ver = tostring(self.VERSION or "1.4.4")
         self:SetPromptFeedback(string.format("ForeverAlts Version: v%s", ver))
         self:PrintVersion()
 
@@ -8069,7 +8069,7 @@ function ForeverAlts:ShowWhatsNewPopup(forceShow)
         if not whatsNewPopup then
             local wn = CreateFrame("Frame", "ForeverAltsWhatsNewPopup", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
             wn:Hide()
-            wn:SetSize(560, 390)
+            wn:SetSize(600, 440)
             wn:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
             wn:SetFrameStrata("FULLSCREEN_DIALOG")
             wn:EnableMouse(true)
@@ -8096,12 +8096,23 @@ function ForeverAlts:ShowWhatsNewPopup(forceShow)
             sub:SetJustifyH("LEFT")
             wn.sub = sub
 
-            local body = wn:CreateFontString(nil, "OVERLAY")
+            local scrollFrame = CreateFrame("ScrollFrame", "ForeverAltsWhatsNewScrollFrame", wn, "UIPanelScrollFrameTemplate")
+            scrollFrame:SetPoint("TOPLEFT", sub, "BOTTOMLEFT", 0, -10)
+            scrollFrame:SetPoint("BOTTOMRIGHT", wn, "BOTTOMRIGHT", -36, 48)
+            wn.scrollFrame = scrollFrame
+
+            local content = CreateFrame("Frame", "ForeverAltsWhatsNewScrollContent", scrollFrame)
+            content:SetSize(536, 320)
+            scrollFrame:SetScrollChild(content)
+            wn.scrollContent = content
+
+            local body = content:CreateFontString(nil, "OVERLAY")
             self:SetWidgetFont(body, 11, "")
-            body:SetPoint("TOPLEFT", sub, "BOTTOMLEFT", 0, -12)
-            body:SetPoint("BOTTOMRIGHT", wn, "BOTTOMRIGHT", -18, 48)
+            body:SetPoint("TOPLEFT", content, "TOPLEFT", 0, 0)
+            body:SetWidth(536)
             body:SetJustifyH("LEFT")
             body:SetJustifyV("TOP")
+            body:SetWordWrap(true)
             wn.body = body
 
             local function UpdateAutoShowLabel(btn)
@@ -8136,17 +8147,42 @@ function ForeverAlts:ShowWhatsNewPopup(forceShow)
         end
 
         local info = self.WHATS_NEW or {}
-        local verStr = tostring(info.version or self.VERSION or "1.4.3")
+        local verStr = tostring(info.version or self.VERSION or "1.4.4")
         local titleStr = info.title or string.format("What's New in ForeverAlts v%s", verStr)
+        local versionList = (self.GetWhatsNewVersions and self:GetWhatsNewVersions()) or {
+            { version = verStr, highlights = info.highlights or {} },
+        }
         whatsNewPopup.title:SetText(string.format("|cff%s%s|r", t.highlightHex or "ffd34e", titleStr))
-        whatsNewPopup.sub:SetText(string.format("|cff%sShown once per account per update (suppressed on alts). Reopen anytime via /falts whatsnew|r", t.dimHex or "a9a08c"))
+        whatsNewPopup.sub:SetText(string.format("|cff%sShowing latest %d versions · Shown once per account per update · /falts whatsnew|r", t.dimHex or "a9a08c", #versionList))
 
-        local lines = {}
-        local highlights = info.highlights or {}
-        for _, entry in ipairs(highlights) do
-            table.insert(lines, string.format("|cff%s*|r |cff%s%s|r", t.primaryHex or "f2c94c", t.textHex or "f4ead2", entry))
+        local sections = {}
+        local hlHex = t.highlightHex or "ffd34e"
+        local priHex = t.primaryHex or "f2c94c"
+        local txtHex = t.textHex or "f4ead2"
+        local dimHex = t.dimHex or "a9a08c"
+        for idx, vEntry in ipairs(versionList) do
+            local isLatest = (idx == 1)
+            local hdrColor = isLatest and hlHex or priHex
+            local bodyColor = isLatest and txtHex or dimHex
+            local datePart = (vEntry.date and vEntry.date ~= "") and (" (" .. vEntry.date .. ")") or ""
+            local tagPart = isLatest and " [LATEST]" or ""
+            local vLines = {
+                string.format("|cff%s=== v%s%s%s ===|r", hdrColor, tostring(vEntry.version or verStr), datePart, tagPart),
+            }
+            for _, entry in ipairs(vEntry.highlights or {}) do
+                table.insert(vLines, string.format("|cff%s*|r |cff%s%s|r", priHex, bodyColor, entry))
+            end
+            table.insert(sections, table.concat(vLines, "\n"))
         end
-        whatsNewPopup.body:SetText(table.concat(lines, "\n\n"))
+        whatsNewPopup.body:SetText(table.concat(sections, "\n\n"))
+
+        if whatsNewPopup.scrollContent and whatsNewPopup.body then
+            local strH = (whatsNewPopup.body.GetStringHeight and whatsNewPopup.body:GetStringHeight()) or 300
+            whatsNewPopup.scrollContent:SetHeight(math.max((tonumber(strH) or 300) + 24, 300))
+        end
+        if whatsNewPopup.scrollFrame and whatsNewPopup.scrollFrame.SetVerticalScroll then
+            whatsNewPopup.scrollFrame:SetVerticalScroll(0)
+        end
 
         if whatsNewPopup.UpdateAutoShowLabel then
             whatsNewPopup.UpdateAutoShowLabel(whatsNewPopup.btnAutoShow)
@@ -8338,6 +8374,7 @@ function ForeverAlts:ToggleChatSourceDropdown()
                     sd.chatStatus:SetText(string.format("Selected source: |cffffd700%s|r (%d windows). Click [ Copy Chat Layout ] to apply.", p.name, p.numWindows))
                 end
                 dd:Hide()
+                if ForeverAlts.UpdateSettingsDialog then ForeverAlts:UpdateSettingsDialog() end
                 if PlayRetroSound then PlayRetroSound() end
             end)
             btn:Show()
@@ -8596,17 +8633,52 @@ function ForeverAlts:CreateSettingsPanel()
         btnChatSave:SetPoint("LEFT", btnChatCopy, "RIGHT", 10, 0)
         sd.btnChatSave = btnChatSave
 
+        local btnChatAutoSync = CreateRetroButton(sd, "Auto-Sync All Alts on Login: OFF", 370, 26, function()
+            local enabled, masterKey = ForeverAlts:GetChatAutoSyncConfig()
+            local selected = sd.selectedChatSource
+            local ok, msg
+            if enabled and (not selected or masterKey == selected) then
+                ok, msg = ForeverAlts:SetChatAutoSync(false)
+            else
+                if not selected or selected == "" then
+                    if sd.chatStatus then
+                        sd.chatStatus:SetText("|cffff4444Please select a source alt from the dropdown first.|r")
+                    end
+                    return
+                end
+                ok, msg = ForeverAlts:SetChatAutoSync(true, selected)
+            end
+            if sd.chatStatus then
+                sd.chatStatus:SetText(ok and ("|cff00ff66" .. msg .. "|r") or ("|cffff4444" .. msg .. "|r"))
+            end
+            ForeverAlts:Print(ok and ("|cff00ff66" .. msg .. "|r") or ("|cffff4444" .. msg .. "|r"))
+            ForeverAlts:UpdateSettingsDialog()
+        end, 11)
+        btnChatAutoSync:SetPoint("TOPLEFT", sd, "TOPLEFT", 20, -508)
+        sd.btnChatAutoSync = btnChatAutoSync
+
+        local btnChatSyncReset = CreateRetroButton(sd, "[ Re-Sync All Alts ]", 200, 26, function()
+            local ok, msg = ForeverAlts:ForceResyncAllAltsChat(sd.selectedChatSource)
+            if sd.chatStatus then
+                sd.chatStatus:SetText(ok and ("|cff00ff66" .. msg .. "|r") or ("|cffff4444" .. msg .. "|r"))
+            end
+            ForeverAlts:Print(ok and ("|cff00ff66" .. msg .. "|r") or ("|cffff4444" .. msg .. "|r"))
+            ForeverAlts:UpdateSettingsDialog()
+        end, 11)
+        btnChatSyncReset:SetPoint("LEFT", btnChatAutoSync, "RIGHT", 10, 0)
+        sd.btnChatSyncReset = btnChatSyncReset
+
         local chatStatus = sd:CreateFontString(nil, "OVERLAY")
         self:SetWidgetFont(chatStatus, 11, "")
-        chatStatus:SetPoint("TOPLEFT", sd, "TOPLEFT", 20, -510)
-        chatStatus:SetText("Select a source alt above and click [ Copy Chat Layout ].")
+        chatStatus:SetPoint("TOPLEFT", sd, "TOPLEFT", 20, -540)
+        chatStatus:SetText("Select a source alt above and click [ Copy Chat Layout ] or enable Auto-Sync.")
         sd.chatStatus = chatStatus
 
         -- Tip Note
         local tip = sd:CreateFontString(nil, "OVERLAY")
         self:SetWidgetFont(tip, 11, "")
-        tip:SetPoint("TOPLEFT", sd, "TOPLEFT", 20, -538)
-        tip:SetText("Tip: Chat commands /falts copychat <alt>, /falts theme <name>, /falts font <12-24> also work.")
+        tip:SetPoint("TOPLEFT", sd, "TOPLEFT", 20, -558)
+        tip:SetText("Tip: Commands /falts copychat <alt>, /falts syncchat <alt|now|off>, /falts theme <name> also work.")
         sd.tip = tip
 
         -- Bottom utility buttons
@@ -8620,7 +8692,7 @@ function ForeverAlts:CreateSettingsPanel()
                 ForeverAlts:Print("Main window centered on screen.")
             end
         end, 11)
-        btnCenter:SetPoint("BOTTOMLEFT", sd, "BOTTOMLEFT", 20, 18)
+        btnCenter:SetPoint("BOTTOMLEFT", sd, "BOTTOMLEFT", 20, 14)
         sd.btnCenter = btnCenter
 
         local btnReset = CreateRetroButton(sd, "[ Reset Defaults ]", 140, 26, function()
@@ -8811,25 +8883,38 @@ function ForeverAlts:UpdateSettingsDialog()
     end
 
     local profiles = self:GetChatProfilesList()
+    local autoSyncOn, masterKey = self:GetChatAutoSyncConfig()
     if not settingsDialog.selectedChatSource and #profiles > 0 then
-        settingsDialog.selectedChatSource = profiles[1].key
+        local preferred = nil
+        if autoSyncOn and masterKey then
+            for _, p in ipairs(profiles) do
+                if p.key == masterKey then
+                    preferred = p.key
+                    break
+                end
+            end
+        end
+        settingsDialog.selectedChatSource = preferred or profiles[1].key
+    end
+
+    local selProfile = nil
+    local masterDisplay = masterKey
+    for _, p in ipairs(profiles) do
+        if p.key == settingsDialog.selectedChatSource then
+            selProfile = p
+        end
+        if masterKey and p.key == masterKey then
+            masterDisplay = p.name
+        end
     end
 
     if settingsDialog.btnChatSource then
-        local srcKey = settingsDialog.selectedChatSource
-        local selProfile = nil
-        for _, p in ipairs(profiles) do
-            if p.key == srcKey then
-                selProfile = p
-                break
-            end
-        end
-
         if selProfile then
             settingsDialog.btnChatSource.label:SetText(string.format("Source: %s (%d tabs) ▼", selProfile.name, selProfile.numWindows))
         elseif #profiles > 0 then
             settingsDialog.btnChatSource.label:SetText(string.format("Source: %s (%d tabs) ▼", profiles[1].name, profiles[1].numWindows))
             settingsDialog.selectedChatSource = profiles[1].key
+            selProfile = profiles[1]
         else
             settingsDialog.btnChatSource.label:SetText("Source: [No Alts Saved] ▼")
         end
@@ -8851,6 +8936,34 @@ function ForeverAlts:UpdateSettingsDialog()
         settingsDialog.btnChatSave.label:SetTextColor(t.primary[1], t.primary[2], t.primary[3])
         if settingsDialog.btnChatSave.SetBackdropBorderColor then
             settingsDialog.btnChatSave:SetBackdropBorderColor(t.dim[1], t.dim[2], t.dim[3], 0.6)
+        end
+    end
+
+    if settingsDialog.btnChatAutoSync then
+        if autoSyncOn and masterKey then
+            if settingsDialog.selectedChatSource and settingsDialog.selectedChatSource ~= masterKey then
+                local selName = (selProfile and selProfile.name) or settingsDialog.selectedChatSource
+                settingsDialog.btnChatAutoSync.label:SetText("Switch Auto-Sync to: " .. selName)
+            else
+                settingsDialog.btnChatAutoSync.label:SetText("Auto-Sync All Alts: ON (" .. tostring(masterDisplay) .. ")")
+            end
+            settingsDialog.btnChatAutoSync.label:SetTextColor(t.highlight[1], t.highlight[2], t.highlight[3])
+            if settingsDialog.btnChatAutoSync.SetBackdropBorderColor then
+                settingsDialog.btnChatAutoSync:SetBackdropBorderColor(t.primary[1], t.primary[2], t.primary[3], 0.9)
+            end
+        else
+            settingsDialog.btnChatAutoSync.label:SetText("Auto-Sync All Alts on Login: OFF")
+            settingsDialog.btnChatAutoSync.label:SetTextColor(t.dim[1], t.dim[2], t.dim[3])
+            if settingsDialog.btnChatAutoSync.SetBackdropBorderColor then
+                settingsDialog.btnChatAutoSync:SetBackdropBorderColor(t.dim[1], t.dim[2], t.dim[3], 0.6)
+            end
+        end
+    end
+
+    if settingsDialog.btnChatSyncReset then
+        settingsDialog.btnChatSyncReset.label:SetTextColor(t.primary[1], t.primary[2], t.primary[3])
+        if settingsDialog.btnChatSyncReset.SetBackdropBorderColor then
+            settingsDialog.btnChatSyncReset:SetBackdropBorderColor(t.dim[1], t.dim[2], t.dim[3], 0.6)
         end
     end
 end

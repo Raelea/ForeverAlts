@@ -32,27 +32,80 @@ end
 -- ----------------------------------------------------------------------------
 local addonVersion = (C_AddOns and C_AddOns.GetAddOnMetadata and (C_AddOns.GetAddOnMetadata("ForeverAlts", "Version") or C_AddOns.GetAddOnMetadata("clialts", "Version") or C_AddOns.GetAddOnMetadata(addonName or "ForeverAlts", "Version")))
     or (GetAddOnMetadata and (GetAddOnMetadata("ForeverAlts", "Version") or GetAddOnMetadata("clialts", "Version") or GetAddOnMetadata(addonName or "ForeverAlts", "Version")))
-    or "1.4.3"
+    or "1.4.4"
 ForeverAlts.VERSION = addonVersion
 ForeverAlts = CLIAlts
 
 function ForeverAlts:PrintVersion()
-    local ver = tostring(self.VERSION or "1.4.3")
+    local ver = tostring(self.VERSION or "1.4.4")
     self:Print(string.format("ForeverAlts Version: |cff00ff66v%s|r (CurseForge Project #1747176)", ver))
     return ver
 end
+ForeverAlts.WHATS_NEW_MAX_VERSIONS = 4
 ForeverAlts.WHATS_NEW = {
-    version = "1.4.3",
-    title = "What's New in ForeverAlts v1.4.3",
-    highlights = {
-        "Multi-Select Mail Routing: Check multiple streams per alt (BoE Gear Green+, Ore, Leather, Enchanting Mats, Gems/Elemental/Misc, Lockboxes, Bank Overflow, Exclude) in the Mail Route dialog.",
-        "Overflow Maxed (300) Crafters to Bank: Rank-300 crafters automatically overflow crafting mats to your Bank Alt (toggle via Tab 7 banner, Settings, or /falts overflowbank).",
-        "Tab 7 Routing Summary: See who receives every material stream at a glance right at the top of Mail Routing.",
-        "Smarter Recipe & White Gear Routing: Learnable recipes go to alts who have the profession and don't know them yet; unneeded/duplicate recipes go to Bank; White gear stays safely in your bags.",
-        "WoW Forever Container Fix: Reagent Bag (bag 5) is scanned as carried inventory & included in Mail Routing; Keyring (-1) is excluded; Character Bank tabs use C_Bank.",
-        "Once-Per-Account What's New Popup: Shown once per update across your entire account (never repeats on alts; reopen anytime with /falts whatsnew).",
+    version = "1.4.4",
+    title = "What's New in ForeverAlts v1.4.4",
+    maxVersions = 4,
+    versions = {
+        {
+            version = "1.4.4",
+            date = "2026-12-16",
+            highlights = {
+                "Auto-Sync Chat Layout to All Alts: Pick a master alt in Settings or run /falts syncchat <alt|now|off> to auto-apply your chat tabs, fonts, colors, groups, channels, and positions on alt login (with combat deferral & edit detection).",
+                "Chat Layout Cloner Fixes: Excluded & auto-cleaned Blizzard's Voice Transcription (ChatFrame3) window, fixed modern WoW boolean handling so copied chat windows stay interactable, preserved dock tab order 2+, and guarded fontSize = 0.",
+                "Multi-Version What's New History: Keeps the latest 4 releases divided by version headers in a scrollable window.",
+            },
+        },
+        {
+            version = "1.4.3",
+            date = "2026-12-16",
+            highlights = {
+                "Once-Per-Account What's New Popup: Shown once per update across your entire account (never repeats on alts; opt-out checkbox + /falts whatsnew).",
+            },
+        },
+        {
+            version = "1.4.2",
+            date = "2026-12-16",
+            highlights = {
+                "Multi-Select Mail Routing & Bank Overflow: Check multiple streams per alt (BoE Gear Green+, Ore, Leather, Enchanting Mats, Gems/Elemental/Misc, Lockboxes, Bank Overflow, Exclude).",
+                "Overflow Maxed (300) Crafters to Bank: Rank-300 crafters automatically overflow crafting mats to your Bank Alt (/falts overflowbank).",
+                "Tab 7 Routing Summary Banner, Smarter Learnable Recipe Routing & White Gear Stay-in-Bag Protection.",
+                "WoW Forever Container Fix: Reagent Bag (bag 5) scanned as carried inventory; Keyring (-1) excluded; Character Bank tabs via C_Bank.",
+            },
+        },
+        {
+            version = "1.4.1",
+            date = "2026-12-09",
+            highlights = {
+                "Mage Comprehension Scrolls Routing, Cross-Faction Time-to-Cap Sorting, WoW Forever Legacy Points (LP) Rules, /falts Slash Alias (yielding /fa to ForeverAuras), and Logout Snapshot Protection.",
+            },
+        },
     },
 }
+ForeverAlts.WHATS_NEW.highlights = ForeverAlts.WHATS_NEW.versions[1].highlights
+
+function ForeverAlts:GetWhatsNewVersions(maxVersions)
+    local info = self.WHATS_NEW or {}
+    local limit = tonumber(maxVersions) or tonumber(info.maxVersions) or tonumber(self.WHATS_NEW_MAX_VERSIONS) or 4
+    if limit < 1 then limit = 1 end
+
+    local result = {}
+    if type(info.versions) == "table" and #info.versions > 0 then
+        local count = math.min(#info.versions, limit)
+        for i = 1, count do
+            table.insert(result, info.versions[i])
+        end
+        return result
+    end
+
+    if type(info.highlights) == "table" and #info.highlights > 0 then
+        table.insert(result, {
+            version = tostring(info.version or self.VERSION or "1.4.4"),
+            highlights = info.highlights,
+        })
+    end
+    return result
+end
 ForeverAlts.DB_VERSION = 3
 local CURRENT_DB_VERSION = 3
 local cachedCurrentChar = nil

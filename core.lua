@@ -350,7 +350,17 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
             ForeverAlts:UpdateWatchCounts()
             if ForeverAlts.ScanCurrentInventory then ForeverAlts:ScanCurrentInventory(false) end
             ForeverAlts:CollectCurrentCharacter()
-            if ForeverAlts.CaptureChatSettings then ForeverAlts:CaptureChatSettings() end
+            local chatAutoSynced = false
+            if ForeverAlts.MaybeAutoSyncChatOnLogin then
+                local synced, syncMsg = ForeverAlts:MaybeAutoSyncChatOnLogin()
+                if synced and syncMsg then
+                    chatAutoSynced = true
+                    ForeverAlts:Print("|cff00ff66[Auto-Sync]|r " .. syncMsg)
+                end
+            end
+            if not chatAutoSynced and ForeverAlts.CaptureChatSettings then
+                ForeverAlts:CaptureChatSettings()
+            end
             ForeverAlts:RequestRender()
         end)
 
@@ -466,6 +476,15 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
             ForeverAlts.pendingWhatsNewPopup = nil
             if ForeverAlts.ShouldShowWhatsNewPopup and ForeverAlts:ShouldShowWhatsNewPopup() and ForeverAlts.ShowWhatsNewPopup then
                 ForeverAlts:ShowWhatsNewPopup()
+            end
+        end
+        if ForeverAlts.pendingChatAutoSync then
+            ForeverAlts.pendingChatAutoSync = nil
+            if ForeverAlts.MaybeAutoSyncChatOnLogin then
+                local synced, syncMsg = ForeverAlts:MaybeAutoSyncChatOnLogin()
+                if synced and syncMsg then
+                    ForeverAlts:Print("|cff00ff66[Auto-Sync]|r " .. syncMsg)
+                end
             end
         end
 
@@ -1134,7 +1153,7 @@ local function SlashHandler(msg)
 
     elseif cmd == "copychat" or cmd == "chatcopy" or cmd == "clonechat" then
         if not arg or arg == "" then
-            ForeverAlts:Print("Usage: |cff00ff66/fa copychat <character_name>|r (or configure in Settings Dialog)")
+            ForeverAlts:Print("Usage: |cff00ff66/falts copychat <character_name>|r (or configure in Settings Dialog)")
             local profiles = ForeverAlts:GetChatProfilesList()
             if #profiles > 0 then
                 local names = {}
@@ -1156,6 +1175,31 @@ local function SlashHandler(msg)
             ForeverAlts:Print(string.format("|cff00ff66Chat layout saved (%d windows captured).|r", count))
         else
             ForeverAlts:Print("|cffff4444" .. tostring(count or "Failed to capture chat.") .. "|r")
+        end
+
+    elseif cmd == "syncchat" or cmd == "chatsync" then
+        local trimmed = arg and arg:match("^%s*(.-)%s*$") or ""
+        if trimmed == "" then
+            local enabled, masterKey = ForeverAlts:GetChatAutoSyncConfig()
+            local statusStr = (enabled and masterKey)
+                and ("|cff00ff66ON|r (Master: |cffffd700" .. tostring(masterKey) .. "|r)")
+                or "|cffffb033OFF|r"
+            ForeverAlts:Print("Chat Auto-Sync: " .. statusStr)
+            ForeverAlts:Print("Usage: |cff00ff66/falts syncchat <character_name|now|off>|r")
+        else
+            local lowerArg = trimmed:lower()
+            local ok, msg
+            if lowerArg == "off" or lowerArg == "disable" or lowerArg == "stop" then
+                ok, msg = ForeverAlts:SetChatAutoSync(false)
+            elseif lowerArg == "now" or lowerArg == "resync" or lowerArg == "reset" then
+                ok, msg = ForeverAlts:ForceResyncAllAltsChat()
+            else
+                ok, msg = ForeverAlts:SetChatAutoSync(true, trimmed)
+            end
+            ForeverAlts:Print(ok and ("|cff00ff66" .. msg .. "|r") or ("|cffff4444" .. msg .. "|r"))
+            if ForeverAlts.UpdateSettingsDialog then
+                ForeverAlts:UpdateSettingsDialog()
+            end
         end
 
     elseif cmd == "tour" or cmd == "onboarding" then
