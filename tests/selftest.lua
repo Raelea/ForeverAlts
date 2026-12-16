@@ -5638,17 +5638,33 @@ function ForeverAlts:RunSelfTest()
         Assert(closedMeta.bankScanned == true and closedMeta.bankTabsTotal == 196 and #closedMeta.bankTabs == #meta.bankTabs,
             "Bags: Closed-bank scan preserves bankScanned and bankTabsTotal")
 
-        -- 44c. Classic Bank Bag Slots scan
+        -- 44b2. Quick bank open/close 0-slot guard preserves previously scanned bankTabs
+        mockSlots[6], mockSlots[7] = 0, 0
+        local zeroReadMeta = self:CollectBagMetadata(meta, true)
+        Assert(zeroReadMeta.bankScanned == true and zeroReadMeta.bankTabsTotal == 196 and #zeroReadMeta.bankTabs == #meta.bankTabs,
+            "Bags: Quick-close 0-slot bank tab scan preserves previously scanned bankTabsTotal")
+
+        -- 44c. Classic Bank Bag Slots scan (non-Forever classic client) + Keyring -1 guard
+        local prevKeyring = Enum and Enum.BagIndex and Enum.BagIndex.Keyring
+        local prevCharTab1 = Enum and Enum.BagIndex and Enum.BagIndex.CharacterBankTab_1
         self.GetCharacterBankContainerIDs = function() return nil, false end
         mockSlots[-1] = 28
         mockFree[-1] = 6
-        mockSlots[5] = 12
-        mockFree[5] = 2
-        mockNames[5] = "Mageweave Bag"
-        mockSlots[6] = 0
-        mockFree[6] = 0
+        mockSlots[6] = 12
+        mockFree[6] = 2
+        mockNames[6] = "Mageweave Bag"
+        mockSlots[7] = 0
+        mockFree[7] = 0
         GetNumBankSlots = function() return 2, false end
+        if Enum and Enum.BagIndex then
+            Enum.BagIndex.Keyring = nil
+            Enum.BagIndex.CharacterBankTab_1 = nil
+        end
         local classicMeta = self:CollectBagMetadata(nil, true)
+        if Enum and Enum.BagIndex then
+            Enum.BagIndex.Keyring = prevKeyring
+            Enum.BagIndex.CharacterBankTab_1 = prevCharTab1
+        end
         Assert(classicMeta.bankScanned == true and classicMeta.bankBags ~= nil and #classicMeta.bankBags == 7,
             "Bags: Classic Bank Bag Slots scans Base + 6 bank slots")
         Assert(classicMeta.bankBags[1].isBase == true and classicMeta.bankBags[1].size == 28,
@@ -5656,6 +5672,12 @@ function ForeverAlts:RunSelfTest()
         Assert(classicMeta.bankBags[2].tag == "B1" and classicMeta.bankBags[2].size == 12
             and classicMeta.bankBags[3].size == 0 and classicMeta.bankBags[4].locked == true,
             "Bags: Classic bank tracks equipped (12), empty (0), and locked slots")
+
+        -- Keyring (-1) guard on WoW Forever (modern tab bank + Keyring == -1)
+        mockSlots[-1] = 32
+        local keyringGuardMeta = self:CollectBagMetadata(nil, true)
+        Assert(keyringGuardMeta.bankBags == nil and keyringGuardMeta.bankScanned == false,
+            "Bags: WoW Forever Keyring (-1) is never misread as classic Bank Vault")
 
         -- 44d. Roster summary & Sidebar badge counts
         ForeverAltsDB.characters["BagMain-Forever"] = {
