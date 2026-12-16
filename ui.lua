@@ -26,6 +26,7 @@ local dossierPopup = nil
 local customRolePopup = nil
 local confirmPopup = nil
 local helpPopup = nil
+local whatsNewPopup = nil
 local exportPopup = nil
 local settingsDialog = nil
 local probeString = nil
@@ -2247,6 +2248,7 @@ function ForeverAlts:CreateModernMainFrame()
                 "ForeverAltsCustomRolePopup",
                 "ForeverAltsDossierPopup",
                 "ForeverAltsHelpPopup",
+                "ForeverAltsWhatsNewPopup",
                 "ForeverAltsExportPopup",
                 "ForeverAltsContextMenu",
                 "ForeverAltsChatDropdown",
@@ -3858,6 +3860,7 @@ function ForeverAlts:CreateModernMainFrame()
             "ForeverAltsCustomRolePopup",
             "ForeverAltsDossierPopup",
             "ForeverAltsHelpPopup",
+            "ForeverAltsWhatsNewPopup",
             "ForeverAltsExportPopup",
             "ForeverAltsContextMenu",
             "ForeverAltsChatDropdown",
@@ -6618,8 +6621,21 @@ function ForeverAlts:ExecutePromptCommand(input)
         self:ShowHelpPopup()
         self:SetPromptFeedback("Help manual opened.")
 
+    elseif cmd == "whatsnew" or cmd == "changelog" then
+        local argLower = (args or ""):lower()
+        if argLower == "on" or argLower == "true" or argLower == "1" then
+            self:ToggleWhatsNewPopup(true)
+            self:SetPromptFeedback("What's New update popup: ENABLED")
+        elseif argLower == "off" or argLower == "false" or argLower == "0" then
+            self:ToggleWhatsNewPopup(false)
+            self:SetPromptFeedback("What's New update popup: DISABLED")
+        else
+            self:ShowWhatsNewPopup(true)
+            self:SetPromptFeedback("What's New popup opened.")
+        end
+
     elseif cmd == "version" or cmd == "ver" then
-        local ver = tostring(self.VERSION or "1.4.2")
+        local ver = tostring(self.VERSION or "1.4.3")
         self:SetPromptFeedback(string.format("ForeverAlts Version: v%s", ver))
         self:PrintVersion()
 
@@ -6638,7 +6654,7 @@ function ForeverAlts:AutoCompletePrompt(editBox)
 
     local commands = {
         "1", "2", "3", "4", "5", "6", "7",
-        "tab", "mail", "fillmail", "mailbtn", "mailignore", "mailunignore", "mailignores", "mailconsumables", "overflowbank", "scrolls",
+        "tab", "mail", "fillmail", "mailbtn", "mailignore", "mailunignore", "mailignores", "mailconsumables", "overflowbank", "scrolls", "whatsnew", "changelog",
         "sort", "sortbags", "sortbtn", "filter", "find", "clear",
         "goto", "page", "next", "export", "compact",
         "watch", "unwatch", "watchlist",
@@ -8027,6 +8043,124 @@ function ForeverAlts:ShowHelpPopup()
 
     helpPopup.body:SetText(table.concat(helpText, "\n"))
     helpPopup:Show()
+end
+
+-- ----------------------------------------------------------------------------
+-- Once-Per-Account What's New Modal
+-- ----------------------------------------------------------------------------
+function ForeverAlts:GetWhatsNewPopup()
+    return whatsNewPopup
+end
+
+function ForeverAlts:ShowWhatsNewPopup(forceShow)
+    if InCombatLockdown and InCombatLockdown() then
+        self.pendingWhatsNewPopup = true
+        if forceShow then
+            self:Print("Cannot open What's New during combat; it will appear once combat ends.")
+        end
+        return false
+    end
+
+    local ok, err = pcall(function()
+        if self.MarkWhatsNewSeen then
+            self:MarkWhatsNewSeen()
+        end
+
+        if not whatsNewPopup then
+            local wn = CreateFrame("Frame", "ForeverAltsWhatsNewPopup", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+            wn:Hide()
+            wn:SetSize(560, 390)
+            wn:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+            wn:SetFrameStrata("FULLSCREEN_DIALOG")
+            wn:EnableMouse(true)
+            tinsert(UISpecialFrames, "ForeverAltsWhatsNewPopup")
+
+            wn:SetBackdrop({
+                bgFile = "Interface\\Buttons\\WHITE8X8",
+                edgeFile = "Interface\\Buttons\\WHITE8X8",
+                edgeSize = 2,
+                insets = { left = 2, right = 2, top = 2, bottom = 2 }
+            })
+
+            local title = wn:CreateFontString(nil, "OVERLAY")
+            self:SetWidgetFont(title, 14, "OUTLINE")
+            title:SetPoint("TOPLEFT", wn, "TOPLEFT", 18, -16)
+            title:SetPoint("RIGHT", wn, "RIGHT", -18, 0)
+            title:SetJustifyH("LEFT")
+            wn.title = title
+
+            local sub = wn:CreateFontString(nil, "OVERLAY")
+            self:SetWidgetFont(sub, 10, "")
+            sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
+            sub:SetPoint("RIGHT", wn, "RIGHT", -18, 0)
+            sub:SetJustifyH("LEFT")
+            wn.sub = sub
+
+            local body = wn:CreateFontString(nil, "OVERLAY")
+            self:SetWidgetFont(body, 11, "")
+            body:SetPoint("TOPLEFT", sub, "BOTTOMLEFT", 0, -12)
+            body:SetPoint("BOTTOMRIGHT", wn, "BOTTOMRIGHT", -18, 48)
+            body:SetJustifyH("LEFT")
+            body:SetJustifyV("TOP")
+            wn.body = body
+
+            local function UpdateAutoShowLabel(btn)
+                if not btn or not btn.label then return end
+                local isOn = not (ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.showWhatsNewPopup == false)
+                btn.label:SetText(isOn and "|cff55e39a[x] Show What's New on updates|r" or "|cffa9a08c[ ] Show What's New on updates|r")
+            end
+
+            local btnAutoShow = CreateRetroButton(wn, "[x] Show What's New on updates", 280, 22, function()
+                ForeverAlts:ToggleWhatsNewPopup()
+                UpdateAutoShowLabel(wn.btnAutoShow)
+            end, 10)
+            btnAutoShow:SetPoint("BOTTOMLEFT", wn, "BOTTOMLEFT", 18, 16)
+            wn.btnAutoShow = btnAutoShow
+            wn.UpdateAutoShowLabel = UpdateAutoShowLabel
+
+            local btnClose = CreateRetroButton(wn, "[ GOT IT ]", 96, 22, function()
+                wn:Hide()
+            end, 11)
+            btnClose:SetPoint("BOTTOMRIGHT", wn, "BOTTOMRIGHT", -18, 16)
+            wn.btnClose = btnClose
+
+            whatsNewPopup = wn
+        end
+
+        local t = self:GetTheme()
+        if whatsNewPopup.SetBackdropColor then
+            whatsNewPopup:SetBackdropColor(t.bg[1], t.bg[2], t.bg[3], 0.98)
+        end
+        if whatsNewPopup.SetBackdropBorderColor then
+            whatsNewPopup:SetBackdropBorderColor(t.border[1], t.border[2], t.border[3], 1)
+        end
+
+        local info = self.WHATS_NEW or {}
+        local verStr = tostring(info.version or self.VERSION or "1.4.3")
+        local titleStr = info.title or string.format("What's New in ForeverAlts v%s", verStr)
+        whatsNewPopup.title:SetText(string.format("|cff%s%s|r", t.highlightHex or "ffd34e", titleStr))
+        whatsNewPopup.sub:SetText(string.format("|cff%sShown once per account per update (suppressed on alts). Reopen anytime via /falts whatsnew|r", t.dimHex or "a9a08c"))
+
+        local lines = {}
+        local highlights = info.highlights or {}
+        for _, entry in ipairs(highlights) do
+            table.insert(lines, string.format("|cff%s*|r |cff%s%s|r", t.primaryHex or "f2c94c", t.textHex or "f4ead2", entry))
+        end
+        whatsNewPopup.body:SetText(table.concat(lines, "\n\n"))
+
+        if whatsNewPopup.UpdateAutoShowLabel then
+            whatsNewPopup.UpdateAutoShowLabel(whatsNewPopup.btnAutoShow)
+        end
+        whatsNewPopup:Show()
+    end)
+
+    if not ok then
+        if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
+            DEFAULT_CHAT_FRAME:AddMessage(string.format("|cffff3333[ForeverAlts]|r What's New error: %s", tostring(err)))
+        end
+        return false
+    end
+    return true
 end
 
 -- ----------------------------------------------------------------------------

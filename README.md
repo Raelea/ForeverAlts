@@ -167,6 +167,7 @@ You can type commands into the in-game chat (`/falts`, `/foreveralts`, or `/fa` 
 | `/falts groupfaction` | Toggle optional Alliance/Horde grouping in roster sorting |
 | `/falts selftest` | Run complete unit test assertions suite |
 | `/falts version` | Print installed ForeverAlts version and CurseForge project ID |
+| `/falts whatsnew [on\|off]` | Open the What's New update popup or toggle update popups |
 | `/falts help` | Open the in-game Quick Guide manual |
 
 *(Note: `/falts`, `/foreveralts`, and `/forever` are always registered; `/fa` automatically yields if ForeverAuras is installed. Legacy aliases `/clialts` and `/ca` remain fully supported. Right-click any character row in the dashboard to open the quick context menu to adjust individual Well Rested perk ranks, delete records, or inspect full alt details).*

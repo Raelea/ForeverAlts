@@ -320,12 +320,25 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
             ForeverAlts:PrintLoginDigest()
         end
 
-        -- Check onboarding tour for first login
+        -- Check onboarding tour for first login, otherwise show What's New once per account per update
         if ForeverAltsDB and ForeverAltsDB.settings and not ForeverAltsDB.settings.tourDone then
+            if ForeverAlts.MarkWhatsNewSeen then
+                ForeverAlts:MarkWhatsNewSeen()
+            end
             SafeAfter(2.5, function()
                 if not (ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.tourDone) then
                     if ForeverAlts.StartTour then
                         ForeverAlts:StartTour()
+                    end
+                end
+            end)
+        elseif ForeverAlts.ShouldShowWhatsNewPopup and ForeverAlts:ShouldShowWhatsNewPopup() then
+            SafeAfter(2.5, function()
+                if ForeverAlts.ShouldShowWhatsNewPopup and ForeverAlts:ShouldShowWhatsNewPopup() then
+                    if InCombatLockdown and InCombatLockdown() then
+                        ForeverAlts.pendingWhatsNewPopup = true
+                    elseif ForeverAlts.ShowWhatsNewPopup then
+                        ForeverAlts:ShowWhatsNewPopup()
                     end
                 end
             end)
@@ -445,9 +458,15 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
         -- Entering combat: UISpecialFrames and OnKeyDown handle ESC/navigation cleanly without protected bindings
 
     elseif event == "PLAYER_REGEN_ENABLED" then
-        -- Exiting combat: refresh anchors once safe
+        -- Exiting combat: refresh anchors once safe and show any deferred What's New popup
         if ForeverAlts.UpdateBagSortButtonAnchor then
             ForeverAlts:UpdateBagSortButtonAnchor()
+        end
+        if ForeverAlts.pendingWhatsNewPopup then
+            ForeverAlts.pendingWhatsNewPopup = nil
+            if ForeverAlts.ShouldShowWhatsNewPopup and ForeverAlts:ShouldShowWhatsNewPopup() and ForeverAlts.ShowWhatsNewPopup then
+                ForeverAlts:ShowWhatsNewPopup()
+            end
         end
 
     elseif event == "MAIL_SHOW" then
@@ -1142,6 +1161,18 @@ local function SlashHandler(msg)
     elseif cmd == "tour" or cmd == "onboarding" then
         if ForeverAlts.StartTour then
             ForeverAlts:StartTour()
+        end
+
+    elseif cmd == "whatsnew" or cmd == "changelog" then
+        local argLower = (arg or ""):lower()
+        if argLower == "on" or argLower == "true" or argLower == "1" then
+            ForeverAlts:ToggleWhatsNewPopup(true)
+            ForeverAlts:Print("What's New update popup: |cff00ff66ENABLED|r.")
+        elseif argLower == "off" or argLower == "false" or argLower == "0" then
+            ForeverAlts:ToggleWhatsNewPopup(false)
+            ForeverAlts:Print("What's New update popup: |cffffb033DISABLED|r.")
+        else
+            ForeverAlts:ShowWhatsNewPopup(true)
         end
 
     elseif cmd == "help" or cmd == "?" then

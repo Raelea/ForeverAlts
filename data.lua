@@ -32,15 +32,27 @@ end
 -- ----------------------------------------------------------------------------
 local addonVersion = (C_AddOns and C_AddOns.GetAddOnMetadata and (C_AddOns.GetAddOnMetadata("ForeverAlts", "Version") or C_AddOns.GetAddOnMetadata("clialts", "Version") or C_AddOns.GetAddOnMetadata(addonName or "ForeverAlts", "Version")))
     or (GetAddOnMetadata and (GetAddOnMetadata("ForeverAlts", "Version") or GetAddOnMetadata("clialts", "Version") or GetAddOnMetadata(addonName or "ForeverAlts", "Version")))
-    or "1.4.2"
+    or "1.4.3"
 ForeverAlts.VERSION = addonVersion
 ForeverAlts = CLIAlts
 
 function ForeverAlts:PrintVersion()
-    local ver = tostring(self.VERSION or "1.4.2")
+    local ver = tostring(self.VERSION or "1.4.3")
     self:Print(string.format("ForeverAlts Version: |cff00ff66v%s|r (CurseForge Project #1747176)", ver))
     return ver
 end
+ForeverAlts.WHATS_NEW = {
+    version = "1.4.3",
+    title = "What's New in ForeverAlts v1.4.3",
+    highlights = {
+        "Multi-Select Mail Routing: Check multiple streams per alt (BoE Gear Green+, Ore, Leather, Enchanting Mats, Gems/Elemental/Misc, Lockboxes, Bank Overflow, Exclude) in the Mail Route dialog.",
+        "Overflow Maxed (300) Crafters to Bank: Rank-300 crafters automatically overflow crafting mats to your Bank Alt (toggle via Tab 7 banner, Settings, or /falts overflowbank).",
+        "Tab 7 Routing Summary: See who receives every material stream at a glance right at the top of Mail Routing.",
+        "Smarter Recipe & White Gear Routing: Learnable recipes go to alts who have the profession and don't know them yet; unneeded/duplicate recipes go to Bank; White gear stays safely in your bags.",
+        "WoW Forever Container Fix: Reagent Bag (bag 5) is scanned as carried inventory & included in Mail Routing; Keyring (-1) is excluded; Character Bank tabs use C_Bank.",
+        "Once-Per-Account What's New Popup: Shown once per update across your entire account (never repeats on alts; reopen anytime with /falts whatsnew).",
+    },
+}
 ForeverAlts.DB_VERSION = 3
 local CURRENT_DB_VERSION = 3
 local cachedCurrentChar = nil
@@ -457,6 +469,7 @@ function ForeverAlts:InitDB()
     ForeverAltsDB.settings.ignoredMailItems = ForeverAltsDB.settings.ignoredMailItems or {}
     if ForeverAltsDB.settings.autoMailConsumables == nil then ForeverAltsDB.settings.autoMailConsumables = false end
     if ForeverAltsDB.settings.skipMaxedCrafters == nil then ForeverAltsDB.settings.skipMaxedCrafters = true end
+    if ForeverAltsDB.settings.showWhatsNewPopup == nil then ForeverAltsDB.settings.showWhatsNewPopup = true end
     if ForeverAltsDB.settings.fontSize == nil or ForeverAltsDB.settings.fontSize == 15 then ForeverAltsDB.settings.fontSize = 18 end
     ForeverAltsDB.settings.legacyUI = nil
     if ForeverAltsDB.settings.foreverMode == false and self:IsForeverClient() then
@@ -609,6 +622,44 @@ function ForeverAlts:ToggleSkipMaxedCrafters(enable)
         self:RequestRender()
     end
     return ForeverAltsDB.settings.skipMaxedCrafters
+end
+
+function ForeverAlts:ToggleWhatsNewPopup(enable)
+    if not ForeverAltsDB or not ForeverAltsDB.settings then
+        self:InitDB()
+    end
+    if enable == nil then
+        ForeverAltsDB.settings.showWhatsNewPopup = (ForeverAltsDB.settings.showWhatsNewPopup == false)
+    else
+        ForeverAltsDB.settings.showWhatsNewPopup = (enable == true)
+    end
+    return ForeverAltsDB.settings.showWhatsNewPopup
+end
+
+function ForeverAlts:MarkWhatsNewSeen(versionStr)
+    if not ForeverAltsDB or not ForeverAltsDB.settings then
+        self:InitDB()
+    end
+    local seenVer = tostring(versionStr or self.VERSION or "")
+    ForeverAltsDB.settings.lastSeenVersion = seenVer
+    return seenVer
+end
+
+function ForeverAlts:ShouldShowWhatsNewPopup()
+    if not (ForeverAltsDB and ForeverAltsDB.settings) then
+        return false
+    end
+    if ForeverAltsDB.settings.showWhatsNewPopup == false then
+        return false
+    end
+    if ForeverAltsDB.settings.tourDone ~= true then
+        return false
+    end
+    local curVer = tostring(self.VERSION or "")
+    if curVer == "" then
+        return false
+    end
+    return tostring(ForeverAltsDB.settings.lastSeenVersion or "") ~= curVer
 end
 
 function ForeverAlts:IsCompact()

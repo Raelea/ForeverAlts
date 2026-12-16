@@ -4969,6 +4969,69 @@ function ForeverAlts:RunSelfTest()
         ForeverAltsDB = prevScrollsDB
     end
 
+    -- ------------------------------------------------------------------------
+    -- 42. Once-Per-Account What's New Popup Tests
+    -- ------------------------------------------------------------------------
+    do
+        local prevWNDB = ForeverAltsDB
+        local prevWNPlayer = self.curPlayerFullName
+        local prevCombatFn = InCombatLockdown
+
+        ForeverAltsDB = {
+            settings = {
+                tourDone = false,
+                showWhatsNewPopup = true,
+                lastSeenVersion = nil,
+            },
+            characters = {},
+        }
+        self.curPlayerFullName = "MainOne-Forever"
+
+        -- 42a. New install: onboarding tour runs instead of stacking What's New
+        Assert(self:ShouldShowWhatsNewPopup() == false,
+            "WhatsNew: Does not trigger on brand-new install before tourDone")
+
+        -- 42b. Returning account on updated version: shows once
+        ForeverAltsDB.settings.tourDone = true
+        ForeverAltsDB.settings.lastSeenVersion = "1.4.2"
+        Assert(self:ShouldShowWhatsNewPopup() == true,
+            "WhatsNew: Triggers once when account upgrades from 1.4.2 to current version")
+
+        local shownOk = self:ShowWhatsNewPopup()
+        local wnPopup = self.GetWhatsNewPopup and self:GetWhatsNewPopup()
+        Assert(shownOk == true and wnPopup ~= nil and wnPopup:IsShown() == true,
+            "WhatsNew: ShowWhatsNewPopup displays dialog")
+        Assert(tostring(ForeverAltsDB.settings.lastSeenVersion) == tostring(self.VERSION),
+            "WhatsNew: Marks lastSeenVersion account-wide when displayed")
+
+        -- 42c. Switching to an alt on the same account stays suppressed
+        self.curPlayerFullName = "AltTwo-Forever"
+        Assert(self:ShouldShowWhatsNewPopup() == false,
+            "WhatsNew: Suppressed across all alts once shown on account")
+        if wnPopup then wnPopup:Hide() end
+
+        -- 42d. Opt-out toggle disables future update popups
+        local togOff = self:ToggleWhatsNewPopup(false)
+        ForeverAltsDB.settings.lastSeenVersion = "1.4.0"
+        Assert(togOff == false and self:ShouldShowWhatsNewPopup() == false,
+            "WhatsNew: Disabled toggle suppresses popup across version changes")
+
+        -- 42e. Combat lockdown deferral safety
+        self:ToggleWhatsNewPopup(true)
+        self.pendingWhatsNewPopup = nil
+        InCombatLockdown = function() return true end
+        local blockedOk = self:ShowWhatsNewPopup()
+        Assert(blockedOk == false and self.pendingWhatsNewPopup == true,
+            "WhatsNew: Defers safely when InCombatLockdown() is true")
+        Assert(wnPopup == nil or wnPopup:IsShown() == false,
+            "WhatsNew: Popup remains hidden during combat lockdown")
+
+        InCombatLockdown = prevCombatFn
+        self.pendingWhatsNewPopup = nil
+        self.curPlayerFullName = prevWNPlayer
+        ForeverAltsDB = prevWNDB; ForeverAltsDB = ForeverAltsDB
+    end
+
     -- Restore master state
     if masterState.db then
         ForeverAltsDB = masterState.db; ForeverAltsDB = ForeverAltsDB
