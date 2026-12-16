@@ -5299,6 +5299,7 @@ function ForeverAlts:RunSelfTest()
                 ["BankAlt-Forever"] = {
                     name = "BankAlt", fullName = "BankAlt-Forever",
                     faction = "Alliance", classFile = "ROGUE", level = 1,
+                    tier = "BANK",
                     money = 50000,
                     mailStreams = { bankOverflow = true },
                     professions = { primary = {} },
@@ -5328,7 +5329,7 @@ function ForeverAlts:RunSelfTest()
                 [7] = { itemID = 10940, count = 1, link = "|cffffffff|Hitem:10940::::::::60:::::|h[Strange Dust]|h|r" },    -- 0c vendor Enchanting mat -> Exempt!
                 [8] = { itemID = 4632, count = 1, link = "|cffffffff|Hitem:4632::::::::60:::::|h[Ornate Bronze Lockbox]|h|r" }, -- 0c Lockbox -> Exempt!
                 [9] = { itemID = 90001, count = 1, link = "|cffffffff|Hitem:90001::::::::60:::::|h[Pattern: Cheap Vest]|h|r" }, -- 20c Learnable recipe -> Exempt!
-                [10] = { itemID = 90002, count = 1, link = "|cffffffff|Hitem:90002::::::::60:::::|h[Formula: Useless Junk]|h|r" }, -- 20c Unneeded Bank recipe -> Unprofitable!
+                [10] = { itemID = 90002, count = 1, link = "|cffffffff|Hitem:90002::::::::60:::::|h[Schematic: Useless Junk]|h|r" }, -- 20c Unneeded Bank recipe -> Unprofitable!
             },
         }
         -- Item return format: name, link, quality, iLvl, reqLvl, type, subType, stackCount, equipLoc, tex, sellPrice, classID, subClassID, bindType
@@ -5342,7 +5343,7 @@ function ForeverAlts:RunSelfTest()
             [10940] = { "Strange Dust", "item:10940", 1, 1, 0, "Trade Goods", "Enchanting", 20, "", "", 0, 7, 12, 0 },
             [4632] = { "Ornate Bronze Lockbox", "item:4632", 1, 1, 0, "Miscellaneous", "Junk", 1, "", "", 0, 15, 0, 0 },
             [90001] = { "Pattern: Cheap Vest", "item:90001", 1, 10, 0, "Recipe", "Tailoring", 1, "", "", 20, 9, 2, 0 },
-            [90002] = { "Formula: Useless Junk", "item:90002", 1, 10, 0, "Recipe", "Blacksmithing", 1, "", "", 20, 9, 4, 0 },
+            [90002] = { "Schematic: Useless Junk", "item:90002", 1, 10, 0, "Recipe", "Engineering", 1, "", "", 20, 9, 3, 0 },
         }
         self.GetItemInfo = function(selfOrID, id)
             local target = tonumber((type(selfOrID) == "table" and id) or selfOrID)
@@ -5369,13 +5370,13 @@ function ForeverAlts:RunSelfTest()
             "MailEconomy: Queues 6 profitable eligible stacks (Copper Ore 20/20, Kingsblood Green+, Cloth, Dust, Lockbox, Learnable Recipe)")
         Assert(sumDefault.totalPostageCopper == 6 * 30,
             "MailEconomy: Computes exact postage cost (6 attachments * 30c = 180c)")
-        Assert(sumDefault.byRecipient["SkinnerAlt-Forever"] == nil,
+        Assert(sumDefault.byRecipient["SkinnerAlt"] == nil and sumDefault.byRecipient["SkinnerAlt-Forever"] == nil,
             "MailEconomy: Partial Light Leather NOT queued without Shift-flush")
-        Assert(sumDefault.byRecipient["MinerAlt-Forever"] ~= nil and sumDefault.byRecipient["MinerAlt-Forever"].items[1].itemID == 2770,
+        Assert(sumDefault.byRecipient["MinerAlt"] ~= nil and sumDefault.byRecipient["MinerAlt"].items[1].itemID == 2770,
             "MailEconomy: Full Copper Ore 20/20 mails cleanly")
-        Assert(sumDefault.byRecipient["HerbAlt-Forever"] ~= nil and sumDefault.byRecipient["HerbAlt-Forever"].items[1].itemID == 3356,
+        Assert(sumDefault.byRecipient["HerbAlt"] ~= nil and sumDefault.byRecipient["HerbAlt"].items[1].itemID == 3356,
             "MailEconomy: Uncommon Green+ Kingsblood bypasses full-stack wait")
-        Assert(sumDefault.byRecipient["TailorAlt-Forever"] ~= nil and #sumDefault.byRecipient["TailorAlt-Forever"].items == 3,
+        Assert(sumDefault.byRecipient["TailorAlt"] ~= nil and #sumDefault.byRecipient["TailorAlt"].items == 3,
             "MailEconomy: Cloth partial, 0c Strange Dust, and Learnable 20c Pattern all route to TailorAlt")
 
         -- 43b. Shift-Click Flush Partials: flushes Light Leather, STILL blocks <=30c unprofitable stacks!
@@ -5384,7 +5385,7 @@ function ForeverAlts:RunSelfTest()
             "MailEconomy: Shift-flush releases partial Light Leather stack")
         Assert(sumFlush.skippedUnprofitable == 3,
             "MailEconomy: Profit guard STILL blocks <=30c unprofitable stacks even during Shift-flush")
-        Assert(sumFlush.byRecipient["SkinnerAlt-Forever"] ~= nil and sumFlush.byRecipient["SkinnerAlt-Forever"].items[1].itemID == 2318,
+        Assert(sumFlush.byRecipient["SkinnerAlt"] ~= nil and sumFlush.byRecipient["SkinnerAlt"].items[1].itemID == 2318,
             "MailEconomy: Shift-flush routes Light Leather to SkinnerAlt")
 
         -- 43c. Low-Alt Petty Cash Top-Up list, faction filter, reserve guard & pre-fill

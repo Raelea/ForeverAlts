@@ -5921,9 +5921,11 @@ function ForeverAlts:EvaluateMailEligibility(itemID, count, dest, opts)
     local profitGuardOn = not (settings and settings.mailProfitGuard == false)
     if profitGuardOn then
         local isExempt = dest and (
-            dest.category == "Mage Scrolls"
+            dest.category == "Mage Scroll"
+            or dest.category == "Mage Scrolls"
+            or dest.category == "Lockbox"
             or dest.category == "Lockboxes"
-            or (type(dest.reason) == "string" and dest.reason:find("Learnable") ~= nil)
+            or (type(dest.reason) == "string" and dest.reason:find("%(Learn%)") ~= nil)
         )
         if not isExempt and sellPrice and sellPrice > 0 and totalVendor <= postage then
             return false, "unprofitable", meta
@@ -5934,7 +5936,14 @@ function ForeverAlts:EvaluateMailEligibility(itemID, count, dest, opts)
     local flushPartials = (opts and opts.flushPartials == true)
     if fullStacksOnly and not flushPartials then
         local isGatheringMat = (classID == 7 and (subclassID == 6 or subclassID == 7 or subclassID == 9))
-            or (dest and (dest.category == "Leatherworking" or dest.category == "Herbalism" or dest.category == "Mining"))
+            or (dest and (
+                dest.category == "Leather"
+                or dest.category == "Herb"
+                or dest.category == "Ore/Stone"
+                or dest.category == "Leatherworking"
+                or dest.category == "Herbalism"
+                or dest.category == "Mining"
+            ))
         if isGatheringMat and (quality or 1) <= 1 and maxStack > 1 and qty < maxStack then
             return false, "partial_stack", meta
         end
