@@ -3490,6 +3490,51 @@ function ForeverAlts:CreateModernMainFrame()
         end
     end)
 
+    -- Tab 7 Active Mail Routing Summary Banner
+    local mailRoutingBanner = CreateFrame("Frame", "ForeverAltsMailRoutingBanner", mainCol, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    mailRoutingBanner:SetPoint("TOPLEFT", mainCol, "TOPLEFT", 0, 0)
+    mailRoutingBanner:SetPoint("TOPRIGHT", mainCol, "TOPRIGHT", 0, 0)
+    mailRoutingBanner:SetHeight(68)
+    mailRoutingBanner:SetBackdrop({
+        bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Buttons\\WHITE8X8",
+        edgeSize = 1,
+        insets = { left = 1, right = 1, top = 1, bottom = 1 }
+    })
+    if mailRoutingBanner.SetBackdropColor then mailRoutingBanner:SetBackdropColor(panelR, panelG, panelB, panelA) end
+    if mailRoutingBanner.SetBackdropBorderColor then mailRoutingBanner:SetBackdropBorderColor(lineR, lineG, lineB, lineA) end
+    mailRoutingBanner:Hide()
+    frame.mailRoutingBanner = mailRoutingBanner
+
+    local mrTitle = mailRoutingBanner:CreateFontString(nil, "OVERLAY")
+    self:SetWidgetFont(mrTitle, 11, "OUTLINE")
+    mrTitle:SetPoint("TOPLEFT", mailRoutingBanner, "TOPLEFT", 12, -8)
+    mrTitle:SetText("ACTIVE MAIL ROUTING SUMMARY")
+    mailRoutingBanner.title = mrTitle
+
+    local btnOverflowMaxed = CreateRetroButton(mailRoutingBanner, "Overflow Maxed (300): ON", 210, 20, function()
+        ForeverAlts:ToggleSkipMaxedCrafters()
+        ForeverAlts:Render()
+    end, 10)
+    btnOverflowMaxed:SetPoint("TOPRIGHT", mailRoutingBanner, "TOPRIGHT", -12, -6)
+    mailRoutingBanner.btnOverflowMaxed = btnOverflowMaxed
+
+    local mrLine1 = mailRoutingBanner:CreateFontString(nil, "OVERLAY")
+    self:SetWidgetFont(mrLine1, 11, "")
+    mrLine1:SetPoint("TOPLEFT", mailRoutingBanner, "TOPLEFT", 12, -29)
+    mrLine1:SetPoint("RIGHT", mailRoutingBanner, "RIGHT", -12, 0)
+    mrLine1:SetJustifyH("LEFT")
+    mrLine1:SetWordWrap(false)
+    mailRoutingBanner.line1 = mrLine1
+
+    local mrLine2 = mailRoutingBanner:CreateFontString(nil, "OVERLAY")
+    self:SetWidgetFont(mrLine2, 11, "")
+    mrLine2:SetPoint("TOPLEFT", mailRoutingBanner, "TOPLEFT", 12, -47)
+    mrLine2:SetPoint("RIGHT", mailRoutingBanner, "RIGHT", -12, 0)
+    mrLine2:SetJustifyH("LEFT")
+    mrLine2:SetWordWrap(false)
+    mailRoutingBanner.line2 = mrLine2
+
     -- Filter Bar (Phase 5)
     local filterBar = CreateFrame("Frame", "ForeverAltsFilterBar", mainCol)
     filterBar:SetPoint("TOPLEFT", nextBanner, "BOTTOMLEFT", 0, -8)
@@ -5043,15 +5088,69 @@ function ForeverAlts:Render(force)
                 mainFrame.nextBanner:Show()
                 self:UpdatePlayNextBanner()
             end
+            if mainFrame.mailRoutingBanner then
+                mainFrame.mailRoutingBanner:Hide()
+            end
             if mainFrame.filterBar then
                 mainFrame.filterBar:ClearAllPoints()
                 mainFrame.filterBar:SetPoint("TOPLEFT", mainFrame.nextBanner, "BOTTOMLEFT", 0, -8)
                 mainFrame.filterBar:SetPoint("TOPRIGHT", mainFrame.nextBanner, "BOTTOMRIGHT", 0, -8)
                 mainFrame.filterBar:Show()
             end
+        elseif activeTab == 7 then
+            if mainFrame.nextBanner then
+                mainFrame.nextBanner:Hide()
+            end
+            if mainFrame.mailRoutingBanner then
+                local mrb = mainFrame.mailRoutingBanner
+                mrb:Show()
+                local pR, pG, pB, pA = self:Hex("panel")
+                local lR, lG, lB, lA = self:Hex("line")
+                local hiR, hiG, hiB = self:Hex("accent")
+                if mrb.SetBackdropColor then mrb:SetBackdropColor(pR, pG, pB, pA) end
+                if mrb.SetBackdropBorderColor then mrb:SetBackdropBorderColor(lR, lG, lB, lA) end
+                if mrb.title then mrb.title:SetTextColor(hiR, hiG, hiB) end
+                if mrb.btnOverflowMaxed and mrb.btnOverflowMaxed.label then
+                    local skipMax = (ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.skipMaxedCrafters == true)
+                    mrb.btnOverflowMaxed.label:SetText(skipMax and "|cff55e39aOverflow Maxed (300): ON|r" or "|cffffb033Overflow Maxed (300): OFF|r")
+                end
+                local overview = (self.GetMailRoutingOverview and self:GetMailRoutingOverview()) or {}
+                local row1, row2 = {}, {}
+                for idx, item in ipairs(overview) do
+                    local destTxt = "|cffa9a08c--|r"
+                    if item.destName then
+                        local _, _, _, colorHex = self:GetClassColor(item.classFile)
+                        colorHex = colorHex or "f4ead2"
+                        local suffix = (item.reason == "Overflow") and "*" or ""
+                        destTxt = string.format("|cff%s%s%s|r", colorHex, item.destName, suffix)
+                    end
+                    local chip = string.format("|cffa9a08c%s:|r %s", item.label, destTxt)
+                    if idx <= 5 then
+                        table.insert(row1, chip)
+                    else
+                        table.insert(row2, chip)
+                    end
+                end
+                if mrb.line1 then mrb.line1:SetText(table.concat(row1, "  |cff555555·|r  ")) end
+                if mrb.line2 then mrb.line2:SetText(table.concat(row2, "  |cff555555·|r  ")) end
+            end
+            if mainFrame.filterBar then
+                mainFrame.filterBar:ClearAllPoints()
+                if mainFrame.mailRoutingBanner then
+                    mainFrame.filterBar:SetPoint("TOPLEFT", mainFrame.mailRoutingBanner, "BOTTOMLEFT", 0, -8)
+                    mainFrame.filterBar:SetPoint("TOPRIGHT", mainFrame.mailRoutingBanner, "BOTTOMRIGHT", 0, -8)
+                else
+                    mainFrame.filterBar:SetPoint("TOPLEFT", mainFrame.mainCol, "TOPLEFT", 0, 0)
+                    mainFrame.filterBar:SetPoint("TOPRIGHT", mainFrame.mainCol, "TOPRIGHT", 0, 0)
+                end
+                mainFrame.filterBar:Show()
+            end
         elseif activeTab == 8 then
             if mainFrame.nextBanner then
                 mainFrame.nextBanner:Hide()
+            end
+            if mainFrame.mailRoutingBanner then
+                mainFrame.mailRoutingBanner:Hide()
             end
             if mainFrame.filterBar then
                 mainFrame.filterBar:Hide()
@@ -5059,6 +5158,9 @@ function ForeverAlts:Render(force)
         else
             if mainFrame.nextBanner then
                 mainFrame.nextBanner:Hide()
+            end
+            if mainFrame.mailRoutingBanner then
+                mainFrame.mailRoutingBanner:Hide()
             end
             if mainFrame.filterBar then
                 mainFrame.filterBar:ClearAllPoints()
@@ -6482,6 +6584,17 @@ function ForeverAlts:ExecutePromptCommand(input)
         local newState = self:ToggleAutoMailConsumables()
         self:SetPromptFeedback(string.format("Auto-mail consumables: %s", newState and "ENABLED" or "DISABLED"))
 
+    elseif cmd == "overflowbank" or cmd == "skipmaxed" then
+        local argLower = (args or ""):lower()
+        local enable = nil
+        if argLower == "on" or argLower == "true" or argLower == "1" then
+            enable = true
+        elseif argLower == "off" or argLower == "false" or argLower == "0" then
+            enable = false
+        end
+        local newState = self:ToggleSkipMaxedCrafters(enable)
+        self:SetPromptFeedback(string.format("Overflow maxed (300) crafters to Bank: %s", newState and "ENABLED" or "DISABLED"))
+
     elseif cmd == "cook" or cmd == "cooking" then
         local targetChar = (args ~= "") and args or self:GetSelectedOrCurChar()
         local newState = self:ToggleCharacterCooking(targetChar)
@@ -6506,7 +6619,7 @@ function ForeverAlts:ExecutePromptCommand(input)
         self:SetPromptFeedback("Help manual opened.")
 
     elseif cmd == "version" or cmd == "ver" then
-        local ver = tostring(self.VERSION or "1.4.1")
+        local ver = tostring(self.VERSION or "1.4.2")
         self:SetPromptFeedback(string.format("ForeverAlts Version: v%s", ver))
         self:PrintVersion()
 
@@ -6525,7 +6638,7 @@ function ForeverAlts:AutoCompletePrompt(editBox)
 
     local commands = {
         "1", "2", "3", "4", "5", "6", "7",
-        "tab", "mail", "fillmail", "mailbtn", "mailignore", "mailunignore", "mailignores", "mailconsumables", "scrolls",
+        "tab", "mail", "fillmail", "mailbtn", "mailignore", "mailunignore", "mailignores", "mailconsumables", "overflowbank", "scrolls",
         "sort", "sortbags", "sortbtn", "filter", "find", "clear",
         "goto", "page", "next", "export", "compact",
         "watch", "unwatch", "watchlist",
@@ -7344,7 +7457,7 @@ function ForeverAlts:ShowMailRouteDialog(charData)
     if not mailRouteDialog then
         local dlg = CreateFrame("Frame", "ForeverAltsMailRouteDialog", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
         dlg:Hide()
-        dlg:SetSize(480, 448)
+        dlg:SetSize(496, 486)
         dlg:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
         dlg:SetFrameStrata("FULLSCREEN_DIALOG")
         dlg:EnableMouse(true)
@@ -7371,7 +7484,7 @@ function ForeverAlts:ShowMailRouteDialog(charData)
 
         -- Status panel container for Current Routing & Auto Suggestion
         local statusBox = CreateFrame("Frame", nil, dlg, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        statusBox:SetSize(448, 70)
+        statusBox:SetSize(464, 70)
         statusBox:SetPoint("TOPLEFT", dlg, "TOPLEFT", 16, -56)
         statusBox:SetBackdrop({
             bgFile = "Interface\\Buttons\\WHITE8X8",
@@ -7411,51 +7524,52 @@ function ForeverAlts:ShowMailRouteDialog(charData)
         local secHeader = dlg:CreateFontString(nil, "OVERLAY")
         self:SetWidgetFont(secHeader, 10, "OUTLINE")
         secHeader:SetPoint("TOPLEFT", statusBox, "BOTTOMLEFT", 0, -10)
-        secHeader:SetText("ASSIGN PRESET DESTINATION STREAM:")
+        secHeader:SetText("SELECT MAIL STREAMS FOR THIS CHARACTER (MULTI-SELECT):")
         dlg.secHeader = secHeader
 
-        -- Presets container (2 columns x 5 rows)
-        local presets = {
-            { label = "Cloth (Tailoring)",             role = "Cloth (Tailor)" },
-            { label = "Herbs (Alchemy)",                role = "Herbs (Alch)" },
-            { label = "Ore & Stone (Smith / Eng)",      role = "Ore/Stone (Mining)" },
-            { label = "Leather & Hides (LW)",          role = "Leather (LW)" },
-            { label = "Enchanting Reagents & DE",       role = "Enchanting (DE)" },
-            { label = "Cooking (Meat & Fish)",          role = "Cooking (Meat)" },
-            { label = "Lockboxes (Rogue)",              role = "Lockboxes" },
-            { label = "Bank Mule (General Storage)",    role = "Bank Mule" },
-            { label = "Exclude (Do Not Mail)",          role = "Exclude" },
+        -- Multi-select stream checkboxes (2 columns x 5 rows)
+        local streamDefs = ForeverAlts.MAIL_STREAM_DEFS or {
+            { key = "cloth",         label = "Cloth" },
+            { key = "herbs",         label = "Herbs" },
+            { key = "ore",           label = "Ore & Stone" },
+            { key = "leather",       label = "Leather & Hides" },
+            { key = "ench",          label = "Enchanting Mats" },
+            { key = "trade_misc",    label = "Gems / Elemental / Misc" },
+            { key = "boe",           label = "BoE Gear (Green+)" },
+            { key = "lockbox",       label = "Lockboxes" },
+            { key = "bank_overflow", label = "Bank Overflow (Catch-All)" },
+            { key = "exclude",       label = "Exclude (Do Not Mail)" },
         }
 
         dlg.presetButtons = {}
-        for pIdx, pDef in ipairs(presets) do
+        for pIdx, pDef in ipairs(streamDefs) do
             local col = ((pIdx - 1) % 2)
             local row = math.floor((pIdx - 1) / 2)
-            local btnX = 16 + (col * 228)
+            local btnX = 16 + (col * 236)
             local btnY = -152 - (row * 24)
 
-            local pBtn = CreateRetroButton(dlg, "[ " .. pDef.label .. " ]", 220, 20, function()
+            local pBtn = CreateRetroButton(dlg, "[ ] " .. pDef.label, 228, 20, function()
                 if dlg.targetChar then
-                    local cName = dlg.targetChar.fullName or dlg.targetChar.name
-                    ForeverAlts:SetCharacterSupplyRole(cName, pDef.role)
+                    ForeverAlts:ToggleCharacterMailStream(dlg.targetChar, pDef.key)
                     ForeverAlts:ShowMailRouteDialog(dlg.targetChar)
                     ForeverAlts:RequestRender()
                 end
             end, 10)
             pBtn:SetPoint("TOPLEFT", dlg, "TOPLEFT", btnX, btnY)
-            pBtn.roleValue = pDef.role
+            pBtn.streamKey = pDef.key
+            pBtn.streamLabel = pDef.label
             dlg.presetButtons[pIdx] = pBtn
         end
 
         -- Custom EditBox Stream Input
         local customLabel = dlg:CreateFontString(nil, "OVERLAY")
         self:SetWidgetFont(customLabel, 10, "")
-        customLabel:SetPoint("TOPLEFT", dlg, "TOPLEFT", 16, -276)
-        customLabel:SetText("Custom stream keyword:")
+        customLabel:SetPoint("TOPLEFT", dlg, "TOPLEFT", 16, -292)
+        customLabel:SetText("Custom stream keyword (clears checkboxes):")
         dlg.customLabel = customLabel
 
         local editBox = CreateFrame("EditBox", "ForeverAltsMailCustomEdit", dlg, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        editBox:SetSize(260, 20)
+        editBox:SetSize(276, 20)
         editBox:SetPoint("TOPLEFT", customLabel, "BOTTOMLEFT", 0, -4)
         editBox:SetAutoFocus(false)
         editBox:SetFontObject("GameFontHighlightSmall")
@@ -7484,41 +7598,41 @@ function ForeverAlts:ShowMailRouteDialog(charData)
         btnSetCustom:SetPoint("LEFT", editBox, "RIGHT", 8, 0)
         dlg.btnSetCustom = btnSetCustom
 
-        -- Secondary Professions Section (Cooking & First Aid Opt-In)
+        -- Secondary Professions & Special Streams (Cooking, First Aid, Mage Scrolls)
         local secProfHeader = dlg:CreateFontString(nil, "OVERLAY")
         self:SetWidgetFont(secProfHeader, 10, "OUTLINE")
-        secProfHeader:SetPoint("TOPLEFT", dlg, "TOPLEFT", 16, -326)
-        secProfHeader:SetText("SECONDARY PROFESSIONS (OPT-IN ROUTING):")
+        secProfHeader:SetPoint("TOPLEFT", dlg, "TOPLEFT", 16, -348)
+        secProfHeader:SetText("SPECIAL OPT-IN ROUTING:")
         dlg.secProfHeader = secProfHeader
 
-        local btnCooking = CreateRetroButton(dlg, "[ COOKING: DISABLED ]", 220, 20, function()
+        local btnCooking = CreateRetroButton(dlg, "[ COOKING: DISABLED ]", 228, 20, function()
             if dlg.targetChar then
                 ForeverAlts:ToggleCharacterCooking(dlg.targetChar)
                 ForeverAlts:ShowMailRouteDialog(dlg.targetChar)
                 ForeverAlts:RequestRender()
             end
         end, 10)
-        btnCooking:SetPoint("TOPLEFT", dlg, "TOPLEFT", 16, -344)
+        btnCooking:SetPoint("TOPLEFT", dlg, "TOPLEFT", 16, -366)
         dlg.btnCooking = btnCooking
 
-        local btnFirstAid = CreateRetroButton(dlg, "[ FIRST AID: DISABLED ]", 220, 20, function()
+        local btnFirstAid = CreateRetroButton(dlg, "[ FIRST AID: DISABLED ]", 228, 20, function()
             if dlg.targetChar then
                 ForeverAlts:ToggleCharacterFirstAid(dlg.targetChar)
                 ForeverAlts:ShowMailRouteDialog(dlg.targetChar)
                 ForeverAlts:RequestRender()
             end
         end, 10)
-        btnFirstAid:SetPoint("TOPLEFT", dlg, "TOPLEFT", 244, -344)
+        btnFirstAid:SetPoint("TOPLEFT", dlg, "TOPLEFT", 252, -366)
         dlg.btnFirstAid = btnFirstAid
 
-        local btnMageScrolls = CreateRetroButton(dlg, "[ MAGE SCROLLS: DISABLED ]", 448, 20, function()
+        local btnMageScrolls = CreateRetroButton(dlg, "[ MAGE SCROLLS: DISABLED ]", 464, 20, function()
             if dlg.targetChar then
                 ForeverAlts:ToggleCharacterMageScrolls(dlg.targetChar)
                 ForeverAlts:ShowMailRouteDialog(dlg.targetChar)
                 ForeverAlts:RequestRender()
             end
         end, 10)
-        btnMageScrolls:SetPoint("TOPLEFT", dlg, "TOPLEFT", 16, -370)
+        btnMageScrolls:SetPoint("TOPLEFT", dlg, "TOPLEFT", 16, -394)
         dlg.btnMageScrolls = btnMageScrolls
 
         -- Ignored Items button
@@ -7630,6 +7744,19 @@ function ForeverAlts:ShowMailRouteDialog(charData)
 
     if dlg.editBox then
         dlg.editBox:SetText(charData.supply_role or "")
+    end
+
+    if dlg.presetButtons then
+        for _, pBtn in ipairs(dlg.presetButtons) do
+            if pBtn.streamKey and pBtn.label then
+                local isOn = self.HasExplicitMailStream and self:HasExplicitMailStream(charData, pBtn.streamKey)
+                if pBtn.streamKey == "exclude" then
+                    pBtn.label:SetText(isOn and ("|cffff6b6b[x] " .. pBtn.streamLabel .. "|r") or ("|cffa9a08c[ ] " .. pBtn.streamLabel .. "|r"))
+                else
+                    pBtn.label:SetText(isOn and ("|cff55e39a[x] " .. pBtn.streamLabel .. "|r") or ("|cffa9a08c[ ] " .. pBtn.streamLabel .. "|r"))
+                end
+            end
+        end
     end
 
     if dlg.btnCooking and dlg.btnCooking.label then
@@ -8273,6 +8400,13 @@ function ForeverAlts:CreateSettingsPanel()
         btnGroupFaction:SetPoint("TOPLEFT", sd, "TOPLEFT", 20, -396)
         sd.btnGroupFaction = btnGroupFaction
 
+        local btnSkipMaxed = CreateRetroButton(sd, "Overflow Maxed (300) to Bank: ENABLED", 310, 26, function()
+            ForeverAlts:ToggleSkipMaxedCrafters()
+            ForeverAlts:UpdateSettingsDialog()
+        end, 11)
+        btnSkipMaxed:SetPoint("TOPLEFT", sd, "TOPLEFT", 345, -396)
+        sd.btnSkipMaxed = btnSkipMaxed
+
         -- Section 5: Chat Layout Cloner
         local secChat = sd:CreateFontString(nil, "OVERLAY")
         self:SetWidgetFont(secChat, 13, "OUTLINE")
@@ -8525,6 +8659,11 @@ function ForeverAlts:UpdateSettingsDialog()
     local groupFactionOn = (ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.groupByFaction == true)
     if settingsDialog.btnGroupFaction and settingsDialog.btnGroupFaction.label then
         settingsDialog.btnGroupFaction.label:SetText(string.format("Group By Faction: %s", groupFactionOn and "|cff00ff66ENABLED|r" or "|cffffb033DISABLED|r"))
+    end
+
+    local skipMaxedOn = (ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.skipMaxedCrafters == true)
+    if settingsDialog.btnSkipMaxed and settingsDialog.btnSkipMaxed.label then
+        settingsDialog.btnSkipMaxed.label:SetText(string.format("Overflow Maxed (300) to Bank: %s", skipMaxedOn and "|cff00ff66ENABLED|r" or "|cffffb033DISABLED|r"))
     end
 
     -- Section 5: Chat Layout Cloner Controls

@@ -2895,6 +2895,189 @@ function ForeverAlts:RunSelfTest()
     ForeverAltsDB = oldMailDB; ForeverAltsDB = ForeverAltsDB
     end
 
+    do -- 23n. Multi-Select Mail Routing, Bank Overflow, Recipe & White Gear Guard Tests
+    local oldMailDB2 = ForeverAltsDB
+    local testBankDB = {
+        settings = {
+            foreverMode = true,
+            activeTab = 7,
+            skipMaxedCrafters = true,
+        },
+        characters = {
+            ["Ench-Forever"] = {
+                name = "Ench-Forever",
+                faction = "Horde",
+                class = "Mage",
+                classFile = "MAGE",
+                level = 45,
+                tier = "CORE",
+                professions = { primary = { { name = "Enchanting", rank = 150, maxRank = 225 } } },
+            },
+            ["Smith-Forever"] = {
+                name = "Smith-Forever",
+                faction = "Horde",
+                class = "Warrior",
+                classFile = "WARRIOR",
+                level = 60,
+                tier = "CORE",
+                professions = { primary = { { name = "Blacksmithing", rank = 150, maxRank = 300 } } },
+            },
+            ["LW-Forever"] = {
+                name = "LW-Forever",
+                faction = "Horde",
+                class = "Hunter",
+                classFile = "HUNTER",
+                level = 40,
+                tier = "RESERVE",
+                professions = { primary = { { name = "Leatherworking", rank = 140, maxRank = 225 } } },
+            },
+            ["Tailor-Forever"] = {
+                name = "Tailor-Forever",
+                faction = "Horde",
+                class = "Priest",
+                classFile = "PRIEST",
+                level = 60,
+                tier = "CORE",
+                professions = { primary = { { name = "Tailoring", rank = 300, maxRank = 300 } } },
+            },
+            ["Mule-Forever"] = {
+                name = "Mule-Forever",
+                faction = "Horde",
+                class = "Rogue",
+                classFile = "ROGUE",
+                level = 1,
+                tier = "BANK",
+            },
+        },
+    }
+    ForeverAltsDB = testBankDB; ForeverAltsDB = ForeverAltsDB
+
+    -- 1) Multi-select toggles on Bank Alt: BoE + Ore + Leather (+ Bank Overflow auto-seeded)
+    local muleChar = testBankDB.characters["Mule-Forever"]
+    local smithChar = testBankDB.characters["Smith-Forever"]
+    local tailorChar = testBankDB.characters["Tailor-Forever"]
+    Assert(self:ToggleCharacterMailStream(muleChar, "boe", true) == true, "Mail23n: Enable BoE stream on Bank Alt")
+    Assert(self:ToggleCharacterMailStream(muleChar, "ore", true) == true, "Mail23n: Enable Ore stream on Bank Alt")
+    Assert(self:ToggleCharacterMailStream(muleChar, "leather", true) == true, "Mail23n: Enable Leather stream on Bank Alt")
+    Assert(self:HasExplicitMailStream(muleChar, "bank_overflow") == true, "Mail23n: Bank Alt keeps Bank Overflow when adding streams")
+
+    local dBoE = self:GetMaterialDestination(nil, "INVTYPE_CHEST", 4, 1, 2)
+    Assert(dBoE and dBoE.destName == "Mule-Forever" and dBoE.reason == "BoE Gear",
+        "Mail23n: Explicit BoE stream routes Green BoE to Bank Alt even with Enchanter present")
+
+    local dEnch = self:GetMaterialDestination(nil, nil, 7, 12, 1)
+    Assert(dEnch and dEnch.destName == "Ench-Forever",
+        "Mail23n: Enchanting Mats still route to Enchanter independently of BoE stream")
+
+    local dOreBank = self:GetMaterialDestination(nil, nil, 7, 7, 1)
+    Assert(dOreBank and dOreBank.destName == "Mule-Forever",
+        "Mail23n: Explicit Ore checkbox on Bank Alt overrides Blacksmith")
+
+    local dLeatherBank = self:GetMaterialDestination(nil, nil, 7, 6, 1)
+    Assert(dLeatherBank and dLeatherBank.destName == "Mule-Forever",
+        "Mail23n: Explicit Leather checkbox on Bank Alt overrides Leatherworker")
+
+    -- 2) White gear stays in bags, while White trade goods route normally
+    local dWhiteGear = self:GetMaterialDestination(nil, "INVTYPE_CHEST", 4, 1, 1)
+    Assert(dWhiteGear == nil, "Mail23n: White/Common gear stays in bags (returns nil)")
+    local dWhiteWeapon = self:GetMaterialDestination(nil, "INVTYPE_WEAPON", 2, 0, 1)
+    Assert(dWhiteWeapon == nil, "Mail23n: White/Common weapon stays in bags (returns nil)")
+    tailorChar.professions.primary[1].rank = 150
+    local dWhiteCloth = self:GetMaterialDestination(nil, nil, 7, 5, 1)
+    Assert(dWhiteCloth and dWhiteCloth.destName == "Tailor-Forever",
+        "Mail23n: White trade goods (Cloth) still route to Tailor")
+
+    -- 3) Overflow Maxed (300) Crafters to Bank
+    muleChar.mailStreams = nil
+    muleChar.supply_role = nil
+    smithChar.professions.primary[1].rank = 300
+    testBankDB.settings.skipMaxedCrafters = true
+    local dMaxedOverflow = self:GetMaterialDestination(nil, nil, 7, 7, 1)
+    Assert(dMaxedOverflow and dMaxedOverflow.destName == "Mule-Forever" and dMaxedOverflow.reason == "Bank Overflow",
+        "Mail23n: Rank-300 Blacksmith overflows Ore to Bank Alt when skipMaxedCrafters is ON")
+
+    self:ToggleSkipMaxedCrafters(false)
+    local dMaxedKeep = self:GetMaterialDestination(nil, nil, 7, 7, 1)
+    Assert(dMaxedKeep and dMaxedKeep.destName == "Smith-Forever",
+        "Mail23n: Rank-300 Blacksmith receives Ore when skipMaxedCrafters is OFF")
+
+    self:ToggleSkipMaxedCrafters(true)
+    self:ToggleCharacterMailStream(smithChar, "ore", true)
+    local dExplicitMax = self:GetMaterialDestination(nil, nil, 7, 7, 1)
+    Assert(dExplicitMax and dExplicitMax.destName == "Smith-Forever",
+        "Mail23n: Explicit Ore stream overrides skipMaxedCrafters even at rank 300")
+    self:ToggleCharacterMailStream(smithChar, "ore", false)
+
+    -- 4) Recipes: learnable -> alt (never Bank Alt as learner); unneeded/known -> Bank Alt
+    self:ToggleCharacterMailStream(muleChar, "ore", true)
+    local oldGetInfo23n = self.GetItemInfo
+    self.GetItemInfo = function(_, id)
+        if id == 88001 then
+            return "Plans: Iron Shield", "item:88001", 2, 30, 0, "Recipe", "Blacksmithing", 1, "", "", 10, 9, 4, 0
+        elseif id == 88002 then
+            return "Schematic: Gizmo", "item:88002", 2, 30, 0, "Recipe", "Engineering", 1, "", "", 10, 9, 3, 0
+        elseif id == 88003 then
+            return "Pattern: Robe of Power", "item:88003", 2, 30, 0, "Recipe", "Tailoring", 1, "", "", 10, 9, 2, 0
+        end
+        return nil
+    end
+
+    local dPlans = self:GetMaterialDestination(88001)
+    Assert(dPlans and dPlans.destName == "Smith-Forever" and dPlans.reason == "Blacksmithing (Learn)",
+        "Mail23n: Learnable Blacksmithing plans go to Blacksmith even when Bank Alt has Ore checked")
+
+    local dSchem = self:GetMaterialDestination(88002)
+    Assert(dSchem and dSchem.destName == "Mule-Forever" and dSchem.reason == "Bank Mule (Unneeded Recipe)",
+        "Mail23n: Engineering schematic with no Engineer alt routes to Bank Alt")
+
+    tailorChar.professions.primary[1].rank = 300
+    local dPatternMax = self:GetMaterialDestination(88003)
+    Assert(dPatternMax and dPatternMax.destName == "Tailor-Forever" and dPatternMax.reason == "Tailoring (Learn)",
+        "Mail23n: Rank-300 Tailor still receives unlearned Tailoring patterns")
+
+    tailorChar.knownRecipes = { ["Robe of Power"] = true }
+    local dPatternKnown = self:GetMaterialDestination(88003)
+    Assert(dPatternKnown and dPatternKnown.destName == "Mule-Forever" and dPatternKnown.reason == "Bank Mule (Duplicate Recipe)",
+        "Mail23n: Known Tailoring pattern routes to Bank Alt as Duplicate Recipe")
+
+    -- 5) Misc Trade Goods & Exclude toggle
+    muleChar.mailStreams = nil
+    muleChar.supply_role = nil
+    local dMiscOverflow = self:GetMaterialDestination(nil, nil, 7, 10, 1)
+    Assert(dMiscOverflow and dMiscOverflow.destName == "Mule-Forever",
+        "Mail23n: Unassigned Misc Trade Goods overflow to Bank Alt")
+
+    self:ToggleCharacterMailStream(tailorChar, "trade_misc", true)
+    local dMiscExplicit = self:GetMaterialDestination(nil, nil, 7, 10, 1)
+    Assert(dMiscExplicit and dMiscExplicit.destName == "Tailor-Forever" and dMiscExplicit.reason == "Misc Trade Goods",
+        "Mail23n: Explicit Misc Trade Goods stream routes to selected alt")
+
+    self:ToggleCharacterMailStream(tailorChar, "exclude", true)
+    Assert(self:IsCharacterMailExcluded(tailorChar) == true, "Mail23n: Exclude toggle sets character excluded")
+    local dExcludedCloth = self:GetMaterialDestination(nil, nil, 7, 5, 1)
+    Assert(dExcludedCloth and dExcludedCloth.destName == "Mule-Forever" and dExcludedCloth.reason == "Bank Overflow",
+        "Mail23n: Excluded crafter yields Cloth to Bank Overflow")
+
+    -- 6) Routing Overview helper & Multi-Select Dialog + Tab 7 Banner render
+    local overview = self:GetMailRoutingOverview()
+    Assert(type(overview) == "table" and #overview == 10, "Mail23n: GetMailRoutingOverview returns 10 categories")
+    if self.ShowMailRouteDialog then
+        self:ShowMailRouteDialog(muleChar)
+        local dlg = self.GetMailRouteDialog and self:GetMailRouteDialog()
+        Assert(dlg and dlg.presetButtons and #dlg.presetButtons == 10,
+            "Mail23n: MailRouteDialog displays all 10 multi-select stream toggles")
+        if dlg then dlg:Hide() end
+    end
+    if self.SwitchTab and self.Render then
+        self:SwitchTab(7)
+        local rOk, rErr = pcall(function() self:Render() end)
+        Assert(rOk == true, "Mail23n: Tab 7 Render with Active Routing Summary completes cleanly: " .. tostring(rErr))
+    end
+
+    self.GetItemInfo = oldGetInfo23n
+    ForeverAltsDB = oldMailDB2; ForeverAltsDB = ForeverAltsDB
+    end
+
     do -- 24. WoW Forever Legacy Point (LP) Progress Tracker Tests (Component 6)
     local oldLpDB = ForeverAltsDB
     local testLpDB = {

@@ -32,12 +32,12 @@ end
 -- ----------------------------------------------------------------------------
 local addonVersion = (C_AddOns and C_AddOns.GetAddOnMetadata and (C_AddOns.GetAddOnMetadata("ForeverAlts", "Version") or C_AddOns.GetAddOnMetadata("clialts", "Version") or C_AddOns.GetAddOnMetadata(addonName or "ForeverAlts", "Version")))
     or (GetAddOnMetadata and (GetAddOnMetadata("ForeverAlts", "Version") or GetAddOnMetadata("clialts", "Version") or GetAddOnMetadata(addonName or "ForeverAlts", "Version")))
-    or "1.4.1"
+    or "1.4.2"
 ForeverAlts.VERSION = addonVersion
 ForeverAlts = CLIAlts
 
 function ForeverAlts:PrintVersion()
-    local ver = tostring(self.VERSION or "1.4.1")
+    local ver = tostring(self.VERSION or "1.4.2")
     self:Print(string.format("ForeverAlts Version: |cff00ff66v%s|r (CurseForge Project #1747176)", ver))
     return ver
 end
@@ -456,6 +456,7 @@ function ForeverAlts:InitDB()
     if ForeverAltsDB.settings.autoFillMailOnSend == nil then ForeverAltsDB.settings.autoFillMailOnSend = true end
     ForeverAltsDB.settings.ignoredMailItems = ForeverAltsDB.settings.ignoredMailItems or {}
     if ForeverAltsDB.settings.autoMailConsumables == nil then ForeverAltsDB.settings.autoMailConsumables = false end
+    if ForeverAltsDB.settings.skipMaxedCrafters == nil then ForeverAltsDB.settings.skipMaxedCrafters = true end
     if ForeverAltsDB.settings.fontSize == nil or ForeverAltsDB.settings.fontSize == 15 then ForeverAltsDB.settings.fontSize = 18 end
     ForeverAltsDB.settings.legacyUI = nil
     if ForeverAltsDB.settings.foreverMode == false and self:IsForeverClient() then
@@ -590,6 +591,24 @@ function ForeverAlts:ToggleGroupByFaction(enable)
         self:RequestRender()
     end
     return ForeverAltsDB.settings.groupByFaction
+end
+
+function ForeverAlts:ToggleSkipMaxedCrafters(enable)
+    if not ForeverAltsDB or not ForeverAltsDB.settings then
+        self:InitDB()
+    end
+    if enable == nil then
+        ForeverAltsDB.settings.skipMaxedCrafters = (ForeverAltsDB.settings.skipMaxedCrafters == false)
+    else
+        ForeverAltsDB.settings.skipMaxedCrafters = (enable == true)
+    end
+    if self.UpdateSettingsDialog then
+        self:UpdateSettingsDialog()
+    end
+    if self.RequestRender then
+        self:RequestRender()
+    end
+    return ForeverAltsDB.settings.skipMaxedCrafters
 end
 
 function ForeverAlts:IsCompact()
@@ -1596,6 +1615,7 @@ function ForeverAlts:CollectCurrentCharacter(isLogout, force, reason)
         note = (existing and existing.note) or (cachedCurrentChar and cachedCurrentChar.note),
         tier = (existing and existing.tier) or (cachedCurrentChar and cachedCurrentChar.tier) or "UNASSIGNED",
         supply_role = (existing and existing.supply_role) or (cachedCurrentChar and cachedCurrentChar.supply_role),
+        mailStreams = (existing and existing.mailStreams) or (cachedCurrentChar and cachedCurrentChar.mailStreams),
         routeCooking = (existing and existing.routeCooking) or (cachedCurrentChar and cachedCurrentChar.routeCooking),
         routeFirstAid = (existing and existing.routeFirstAid) or (cachedCurrentChar and cachedCurrentChar.routeFirstAid),
         routeMageScrolls = (existing and existing.routeMageScrolls) or (cachedCurrentChar and cachedCurrentChar.routeMageScrolls),
@@ -2583,6 +2603,7 @@ function ForeverAlts:SetCharacterRole(targetName, tier, supplyRole, targetLevel)
 
     if supplyRole and supplyRole ~= "" then
         local rLower = supplyRole:lower()
+        foundChar.mailStreams = nil
         if rLower == "none" or rLower == "clear" or rLower == "auto" then
             foundChar.supply_role = nil
         else
@@ -2602,6 +2623,7 @@ function ForeverAlts:SetCharacterRole(targetName, tier, supplyRole, targetLevel)
     if cachedCurrentChar and (cachedCurrentChar.key == foundKey or cachedCurrentChar.name == foundChar.name) then
         cachedCurrentChar.tier = foundChar.tier
         cachedCurrentChar.supply_role = foundChar.supply_role
+        cachedCurrentChar.mailStreams = foundChar.mailStreams
         cachedCurrentChar.target_level = foundChar.target_level
     end
 
@@ -3805,6 +3827,206 @@ ForeverAlts.STANDARD_SUPPLY_ROLES = {
     { key = "exclude",  label = "Exclude (No Mail Packages)",     role = "None" },
 }
 
+ForeverAlts.MAIL_STREAM_DEFS = {
+    { key = "cloth",         label = "Cloth",                     short = "Cloth" },
+    { key = "herbs",         label = "Herbs",                     short = "Herbs" },
+    { key = "ore",           label = "Ore & Stone",               short = "Ore" },
+    { key = "leather",       label = "Leather & Hides",           short = "Leather" },
+    { key = "ench",          label = "Enchanting Mats",           short = "Ench" },
+    { key = "trade_misc",    label = "Gems / Elemental / Misc",   short = "Misc" },
+    { key = "boe",           label = "BoE Gear (Green+)",         short = "BoE" },
+    { key = "lockbox",       label = "Lockboxes",                 short = "Lockbox" },
+    { key = "bank_overflow", label = "Bank Overflow (Catch-All)", short = "Overflow" },
+    { key = "exclude",       label = "Exclude (Do Not Mail)",     short = "Exclude" },
+}
+
+local function ResolveCharacterRecord(selfRef, charOrName)
+    if type(charOrName) == "table" then
+        return charOrName
+    end
+    if not (ForeverAltsDB and ForeverAltsDB.characters) then
+        return nil
+    end
+    if type(charOrName) == "string" and charOrName ~= "" then
+        local clean = (charOrName:match("^(.-)%s*-%s*.*$") or charOrName):lower()
+        for k, c in pairs(ForeverAltsDB.characters) do
+            local n = (c.name or k):lower()
+            local f = (c.fullName or ""):lower()
+            if n == clean or f == clean or k:lower() == charOrName:lower() then
+                return c
+            end
+        end
+    elseif selfRef and selfRef.GetSelectedOrCurChar then
+        return selfRef:GetSelectedOrCurChar()
+    end
+    return nil
+end
+
+function ForeverAlts:IsCharacterMailExcluded(char)
+    if not char then return false end
+    if type(char.mailStreams) == "table" and char.mailStreams.exclude == true then
+        return true
+    end
+    local srole = (char.supply_role or ""):lower()
+    return (srole == "none" or srole == "exclude" or srole == "excluded")
+end
+
+local function LegacyRoleMatchesStream(char, streamKey)
+    local srole = (char.supply_role or ""):lower()
+    if streamKey == "cloth" then
+        return (srole:find("cloth", 1, true) ~= nil or srole:find("tailor", 1, true) ~= nil)
+    elseif streamKey == "herbs" then
+        return (srole:find("herb", 1, true) ~= nil or srole:find("alch", 1, true) ~= nil)
+    elseif streamKey == "ore" then
+        return (srole:find("ore", 1, true) ~= nil or srole:find("mine", 1, true) ~= nil
+            or srole:find("stone", 1, true) ~= nil or srole:find("smith", 1, true) ~= nil
+            or srole:find("bs", 1, true) ~= nil or srole:find("eng", 1, true) ~= nil)
+    elseif streamKey == "leather" then
+        return (srole:find("leather", 1, true) ~= nil or srole:find("skin", 1, true) ~= nil
+            or srole:find("lw", 1, true) ~= nil)
+    elseif streamKey == "ench" then
+        return (srole:find("ench", 1, true) ~= nil or srole:find("de", 1, true) ~= nil
+            or srole:find("disenchant", 1, true) ~= nil)
+    elseif streamKey == "trade_misc" then
+        return (srole:find("gem", 1, true) ~= nil or srole:find("elemental", 1, true) ~= nil
+            or srole:find("misc", 1, true) ~= nil)
+    elseif streamKey == "boe" then
+        return (srole:find("boe", 1, true) ~= nil or srole:find("de", 1, true) ~= nil
+            or srole:find("disenchant", 1, true) ~= nil)
+    elseif streamKey == "lockbox" then
+        return (srole:find("lock", 1, true) ~= nil or srole:find("box", 1, true) ~= nil)
+    elseif streamKey == "bank_overflow" then
+        return (char.tier == "BANK" or srole:find("bank", 1, true) ~= nil
+            or srole:find("mule", 1, true) ~= nil or srole:find("storage", 1, true) ~= nil)
+    end
+    return false
+end
+
+function ForeverAlts:HasExplicitMailStream(char, streamKey)
+    if not char or not streamKey then return false end
+    if streamKey == "exclude" then
+        return self:IsCharacterMailExcluded(char)
+    end
+    if self:IsCharacterMailExcluded(char) then
+        return false
+    end
+    if type(char.mailStreams) == "table" then
+        return char.mailStreams[streamKey] == true
+    end
+    return LegacyRoleMatchesStream(char, streamKey)
+end
+
+function ForeverAlts:FormatMailStreamsSummary(char)
+    if not char or type(char.mailStreams) ~= "table" then return nil end
+    if char.mailStreams.exclude == true then
+        return "Exclude"
+    end
+    local parts = {}
+    for _, def in ipairs(self.MAIL_STREAM_DEFS) do
+        if def.key ~= "exclude" and char.mailStreams[def.key] == true then
+            table.insert(parts, def.short)
+        end
+    end
+    if #parts > 0 then
+        return table.concat(parts, " · ")
+    end
+    return nil
+end
+
+function ForeverAlts:ToggleCharacterMailStream(charOrName, streamKey, forceState)
+    local char = ResolveCharacterRecord(self, charOrName)
+    if not char or not streamKey then return false end
+
+    if streamKey == "cooking" then
+        return self:ToggleCharacterCooking(char)
+    elseif streamKey == "firstaid" then
+        return self:ToggleCharacterFirstAid(char)
+    elseif streamKey == "scrolls" then
+        return self:ToggleCharacterMageScrolls(char)
+    end
+
+    if type(char.mailStreams) ~= "table" then
+        char.mailStreams = {}
+        if self:IsCharacterMailExcluded(char) then
+            char.mailStreams.exclude = true
+        else
+            local hasManualRole = (char.supply_role and char.supply_role ~= "" and char.supply_role:lower() ~= "auto")
+            if hasManualRole or char.tier == "BANK" then
+                for _, def in ipairs(self.MAIL_STREAM_DEFS) do
+                    if def.key ~= "exclude" and LegacyRoleMatchesStream(char, def.key) then
+                        char.mailStreams[def.key] = true
+                    end
+                end
+            end
+        end
+    end
+
+    local nextVal
+    if forceState ~= nil then
+        nextVal = (forceState == true)
+    else
+        nextVal = (char.mailStreams[streamKey] ~= true)
+    end
+
+    if streamKey == "exclude" then
+        if nextVal then
+            char.mailStreams = { exclude = true }
+            char.supply_role = "Exclude"
+            char.routeCooking = nil
+            char.routeFirstAid = nil
+            char.routeMageScrolls = nil
+        else
+            char.mailStreams = nil
+            char.supply_role = nil
+        end
+    else
+        if nextVal then
+            char.mailStreams.exclude = nil
+            char.mailStreams[streamKey] = true
+        else
+            char.mailStreams[streamKey] = nil
+        end
+        local summary = self:FormatMailStreamsSummary(char)
+        if summary then
+            char.supply_role = summary
+        else
+            char.mailStreams = nil
+            char.supply_role = nil
+        end
+    end
+
+    if cachedCurrentChar and (cachedCurrentChar == char or (char.fullName and cachedCurrentChar.fullName == char.fullName)) then
+        cachedCurrentChar.mailStreams = char.mailStreams
+        cachedCurrentChar.supply_role = char.supply_role
+        if streamKey == "exclude" and nextVal then
+            cachedCurrentChar.routeCooking = nil
+            cachedCurrentChar.routeFirstAid = nil
+            cachedCurrentChar.routeMageScrolls = nil
+        end
+    end
+    if self.RequestRender then self:RequestRender() end
+    return nextVal
+end
+
+function ForeverAlts:FindExplicitStreamRecipient(streamKey)
+    if not streamKey then return nil end
+    local chars = self:GetCharactersList("level", false)
+    local bestChar = nil
+    local bestScore = -1
+    for _, c in ipairs(chars) do
+        if self:IsMailCandidate(c) and not self:IsCharacterMailExcluded(c) and self:HasExplicitMailStream(c, streamKey) then
+            local explicitTableScore = (type(c.mailStreams) == "table" and c.mailStreams[streamKey] == true) and 3000 or 2000
+            local tierScore = (c.tier == "CORE" and 300) or (c.tier == "RESERVE" and 200) or (c.tier == "BANK" and 100) or 50
+            local score = explicitTableScore + tierScore
+            if score > bestScore then
+                bestScore = score
+                bestChar = c
+            end
+        end
+    end
+    return bestChar
+end
+
 function ForeverAlts:GetCharacterAutoSupplyRole(char)
     if not char then return "None" end
     if char.tier == "BANK" then
@@ -3864,6 +4086,10 @@ end
 function ForeverAlts:GetCharacterEffectiveSupplyRole(char)
     if not char then return "None", false, "None" end
     local autoRole = self:GetCharacterAutoSupplyRole(char)
+    local streamSummary = self:FormatMailStreamsSummary(char)
+    if streamSummary then
+        return streamSummary, true, autoRole
+    end
     if char.supply_role and char.supply_role ~= "" and char.supply_role:lower() ~= "auto" then
         return char.supply_role, true, autoRole
     end
@@ -3908,6 +4134,7 @@ function ForeverAlts:CycleCharacterSupplyRole(char)
     end
 
     char.supply_role = nextRole
+    char.mailStreams = nil
     local name = char.fullName or char.name
     self:Print(string.format("Mail Routing for %s set to: |cffffd34e%s|r", name, nextLabel))
     return nextLabel
@@ -4201,97 +4428,104 @@ function ForeverAlts:ToggleCharacterMageScrolls(charOrName)
     return char.routeMageScrolls
 end
 
-function ForeverAlts:FindBestCrafterForTrade(targetProfession, preferredRole)
+function ForeverAlts:FindBestCrafterForTrade(targetProfession, preferredRole, streamKey)
     local chars = self:GetCharactersList("level", false)
     local bestChar = nil
     local bestScore = -1
+    local skipMaxed = (ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.skipMaxedCrafters == true)
 
     local isCooking = (targetProfession == "Cooking" or preferredRole == "Cook")
     local isFirstAid = (targetProfession == "First Aid" or preferredRole == "First Aid")
 
     for _, c in ipairs(chars) do
         -- Check mail candidate (not current player, same faction)
-        if self:IsMailCandidate(c) then
+        if self:IsMailCandidate(c) and not self:IsCharacterMailExcluded(c) then
             local matches = false
             local profRank = 0
             local isOverride = false
             local srole = (c.supply_role or ""):lower()
 
-            if srole ~= "none" and srole ~= "exclude" and srole ~= "excluded" then
-                if isCooking then
-                    -- Secondary profession Cooking: ONLY route if alt has routeCooking enabled or an explicit cook/meat/fish role
-                    if c.routeCooking == true then
-                        matches = true
-                        isOverride = true
-                        profRank = 150
-                    elseif srole ~= "" and (srole:find("cook", 1, true) or srole:find("meat", 1, true) or srole:find("fish", 1, true)) then
+            if isCooking then
+                -- Secondary profession Cooking: ONLY route if alt has routeCooking enabled or an explicit cook/meat/fish role
+                if c.routeCooking == true then
+                    matches = true
+                    isOverride = true
+                    profRank = 150
+                elseif type(c.mailStreams) ~= "table" and srole ~= "" and (srole:find("cook", 1, true) or srole:find("meat", 1, true) or srole:find("fish", 1, true)) then
+                    matches = true
+                    isOverride = true
+                    profRank = 150
+                end
+            elseif isFirstAid then
+                -- Secondary profession First Aid: ONLY route if alt has routeFirstAid enabled or an explicit first aid/bandage role
+                if c.routeFirstAid == true then
+                    matches = true
+                    isOverride = true
+                    profRank = 150
+                elseif type(c.mailStreams) ~= "table" and srole ~= "" and (srole:find("first aid", 1, true) or srole:find("bandage", 1, true)) then
+                    matches = true
+                    isOverride = true
+                    profRank = 150
+                end
+            else
+                -- Explicit checkbox/override match first
+                if streamKey and type(c.mailStreams) == "table" then
+                    if c.mailStreams[streamKey] == true then
                         matches = true
                         isOverride = true
                         profRank = 150
                     end
-                elseif isFirstAid then
-                    -- Secondary profession First Aid: ONLY route if alt has routeFirstAid enabled or an explicit first aid/bandage role
-                    if c.routeFirstAid == true then
+                elseif preferredRole and srole ~= "" then
+                    local pLower = preferredRole:lower()
+                    if srole:find(pLower, 1, true) then
                         matches = true
                         isOverride = true
                         profRank = 150
-                    elseif srole ~= "" and (srole:find("first aid", 1, true) or srole:find("bandage", 1, true)) then
+                    elseif pLower:find("tailor", 1, true) and (srole:find("cloth", 1, true) or srole:find("tailor", 1, true)) then
                         matches = true
                         isOverride = true
                         profRank = 150
-                    end
-                else
-                    -- Standard Primary Profession Routing
-                    if preferredRole and srole ~= "" then
-                        local pLower = preferredRole:lower()
-                        if srole:find(pLower, 1, true) then
-                            matches = true
-                            isOverride = true
-                            profRank = 150
-                        elseif pLower:find("tailor", 1, true) and (srole:find("cloth", 1, true) or srole:find("tailor", 1, true)) then
-                            matches = true
-                            isOverride = true
-                            profRank = 150
-                        elseif pLower:find("alch", 1, true) and (srole:find("herb", 1, true) or srole:find("alch", 1, true)) then
-                            matches = true
-                            isOverride = true
-                            profRank = 150
-                        elseif (pLower:find("miner", 1, true) or pLower:find("smith", 1, true) or pLower:find("eng", 1, true)) and (srole:find("ore", 1, true) or srole:find("miner", 1, true) or srole:find("stone", 1, true) or srole:find("smith", 1, true) or srole:find("bs", 1, true)) then
-                            matches = true
-                            isOverride = true
-                            profRank = 150
-                        elseif (pLower:find("skin", 1, true) or pLower:find("leather", 1, true)) and (srole:find("leather", 1, true) or srole:find("skin", 1, true) or srole:find("lw", 1, true)) then
-                            matches = true
-                            isOverride = true
-                            profRank = 150
-                        elseif pLower:find("de", 1, true) and (srole:find("de", 1, true) or srole:find("ench", 1, true) or srole:find("disenchant", 1, true)) then
-                            matches = true
-                            isOverride = true
-                            profRank = 150
-                        end
-                    end
-
-                    -- Check primary professions
-                    if not matches and c.professions and c.professions.primary then
-                        for _, p in ipairs(c.professions.primary) do
-                            if self:ProfessionsMatch(targetProfession, p.name) then
-                                matches = true
-                                profRank = tonumber(p.rank) or 0
-                                break
-                            end
-                        end
+                    elseif pLower:find("alch", 1, true) and (srole:find("herb", 1, true) or srole:find("alch", 1, true)) then
+                        matches = true
+                        isOverride = true
+                        profRank = 150
+                    elseif (pLower:find("miner", 1, true) or pLower:find("smith", 1, true) or pLower:find("eng", 1, true)) and (srole:find("ore", 1, true) or srole:find("miner", 1, true) or srole:find("stone", 1, true) or srole:find("smith", 1, true) or srole:find("bs", 1, true)) then
+                        matches = true
+                        isOverride = true
+                        profRank = 150
+                    elseif (pLower:find("skin", 1, true) or pLower:find("leather", 1, true)) and (srole:find("leather", 1, true) or srole:find("skin", 1, true) or srole:find("lw", 1, true)) then
+                        matches = true
+                        isOverride = true
+                        profRank = 150
+                    elseif pLower:find("de", 1, true) and (srole:find("de", 1, true) or srole:find("ench", 1, true) or srole:find("disenchant", 1, true)) then
+                        matches = true
+                        isOverride = true
+                        profRank = 150
                     end
                 end
 
-                if matches then
-                    local overrideScore = isOverride and 2000 or 0
-                    local tierScore = (c.tier == "CORE" and 1000) or (c.tier == "RESERVE" and 500) or 100
-                    local skillNeedScore = math.max(0, 300 - profRank)
-                    local score = overrideScore + tierScore + skillNeedScore
-                    if score > bestScore then
-                        bestScore = score
-                        bestChar = c
+                -- Auto-detect from primary professions (skipped if maxed 300 and skipMaxedCrafters enabled)
+                if not matches and c.professions and c.professions.primary then
+                    for _, p in ipairs(c.professions.primary) do
+                        if self:ProfessionsMatch(targetProfession, p.name) then
+                            profRank = tonumber(p.rank) or 0
+                            if not (skipMaxed and profRank >= 300) then
+                                matches = true
+                            end
+                            break
+                        end
                     end
+                end
+            end
+
+            if matches then
+                local overrideScore = (type(c.mailStreams) == "table" and isOverride) and 3000 or (isOverride and 2000 or 0)
+                local tierScore = (c.tier == "CORE" and 1000) or (c.tier == "RESERVE" and 500) or 100
+                local skillNeedScore = math.max(0, 300 - profRank)
+                local score = overrideScore + tierScore + skillNeedScore
+                if score > bestScore then
+                    bestScore = score
+                    bestChar = c
                 end
             end
         end
@@ -4301,16 +4535,29 @@ end
 
 function ForeverAlts:FindBankMule()
     local chars = self:GetCharactersList("level", false)
+    local bestMule = nil
+    local bestScore = -1
     for _, c in ipairs(chars) do
-        -- Never route mail to current player or cross-faction / cross-realm candidates
-        if self:IsMailCandidate(c) then
-            local srole = (c.supply_role or ""):lower()
-            if c.tier == "BANK" or srole:find("bank", 1, true) or srole:find("mule", 1, true) or srole:find("storage", 1, true) then
-                return c
+        -- Never route mail to current player or cross-faction / cross-realm / excluded candidates
+        if self:IsMailCandidate(c) and not self:IsCharacterMailExcluded(c) then
+            local score = -1
+            if type(c.mailStreams) == "table" and c.mailStreams.bank_overflow == true then
+                score = 3000 + ((c.tier == "BANK") and 200 or 100)
+            elseif type(c.mailStreams) ~= "table" then
+                local srole = (c.supply_role or ""):lower()
+                if c.tier == "BANK" then
+                    score = 2000
+                elseif srole:find("bank", 1, true) or srole:find("mule", 1, true) or srole:find("storage", 1, true) then
+                    score = 1000
+                end
+            end
+            if score > bestScore then
+                bestScore = score
+                bestMule = c
             end
         end
     end
-    return nil
+    return bestMule
 end
 
 local scanTooltip = nil
@@ -4741,95 +4988,91 @@ function ForeverAlts:ShouldCurrentPlayerLearnRecipe(targetProfession, craftName,
     return true
 end
 
-function ForeverAlts:FindBestRecipeLearner(targetProfession, preferredRole, craftName, itemName)
+function ForeverAlts:FindBestRecipeLearner(targetProfession, preferredRole, craftName, itemName, reqSkill)
     local chars = self:GetCharactersList("level", false)
     local bestChar = nil
     local bestScore = -1
+    local anyKnownByAlt = false
 
     for _, c in ipairs(chars) do
-        if self:IsMailCandidate(c) then
-            local matches = false
+        if self:IsMailCandidate(c) and not self:IsCharacterMailExcluded(c) then
+            local hasProf = false
             local profRank = 0
-            local isOverride = false
+            local hasOverride = false
             local srole = (c.supply_role or ""):lower()
 
-            if srole ~= "none" and srole ~= "exclude" and srole ~= "excluded" then
-                if targetProfession == "Cooking" and c.routeCooking == true then
-                    matches = true
-                    isOverride = true
-                    profRank = 150
-                elseif targetProfession == "First Aid" and c.routeFirstAid == true then
-                    matches = true
-                    isOverride = true
-                    profRank = 150
+            if targetProfession and c.professions and c.professions.primary then
+                for _, p in ipairs(c.professions.primary) do
+                    if self:ProfessionsMatch(targetProfession, p.name) then
+                        hasProf = true
+                        profRank = tonumber(p.rank) or 0
+                        break
+                    end
                 end
+            end
 
-                if preferredRole and srole ~= "" then
-                    local pLower = preferredRole:lower()
-                    if srole:find(pLower, 1, true) then
-                        matches = true
-                        isOverride = true
-                        profRank = 150
-                    elseif pLower:find("tailor", 1, true) and (srole:find("cloth", 1, true) or srole:find("tailor", 1, true)) then
-                        matches = true
-                        isOverride = true
-                        profRank = 150
-                    elseif pLower:find("alch", 1, true) and (srole:find("herb", 1, true) or srole:find("alch", 1, true)) then
-                        matches = true
-                        isOverride = true
-                        profRank = 150
-                    elseif (pLower:find("miner", 1, true) or pLower:find("smith", 1, true) or pLower:find("eng", 1, true)) and (srole:find("ore", 1, true) or srole:find("miner", 1, true) or srole:find("stone", 1, true) or srole:find("smith", 1, true) or srole:find("bs", 1, true)) then
-                        matches = true
-                        isOverride = true
-                        profRank = 150
-                    elseif (pLower:find("skin", 1, true) or pLower:find("leather", 1, true) or pLower:find("lw", 1, true)) and (srole:find("leather", 1, true) or srole:find("skin", 1, true) or srole:find("lw", 1, true)) then
-                        matches = true
-                        isOverride = true
-                        profRank = 150
-                    elseif pLower:find("cook", 1, true) and (srole:find("cook", 1, true) or srole:find("meat", 1, true) or srole:find("fish", 1, true)) then
-                        matches = true
-                        isOverride = true
-                        profRank = 150
-                    elseif (pLower:find("de", 1, true) or pLower:find("ench", 1, true)) and (srole:find("de", 1, true) or srole:find("ench", 1, true) or srole:find("disenchant", 1, true)) then
-                        matches = true
-                        isOverride = true
+            if not hasProf and targetProfession and c.professions and c.professions.secondary then
+                for _, s in ipairs(c.professions.secondary) do
+                    if self:ProfessionsMatch(targetProfession, s.name) then
+                        hasProf = true
+                        profRank = tonumber(s.rank) or 0
+                        break
+                    end
+                end
+            end
+
+            if targetProfession == "Cooking" and c.routeCooking == true then
+                hasOverride = true
+                if not c.professions then hasProf = true end
+            elseif targetProfession == "First Aid" and c.routeFirstAid == true then
+                hasOverride = true
+                if not c.professions then hasProf = true end
+            end
+
+            if preferredRole and srole ~= "" and not hasOverride then
+                local pLower = preferredRole:lower()
+                local roleMatched = false
+                if srole:find(pLower, 1, true) then
+                    roleMatched = true
+                elseif pLower:find("tailor", 1, true) and (srole:find("cloth", 1, true) or srole:find("tailor", 1, true)) then
+                    roleMatched = true
+                elseif pLower:find("alch", 1, true) and (srole:find("herb", 1, true) or srole:find("alch", 1, true)) then
+                    roleMatched = true
+                elseif (pLower:find("miner", 1, true) or pLower:find("smith", 1, true) or pLower:find("eng", 1, true)) and (srole:find("ore", 1, true) or srole:find("miner", 1, true) or srole:find("stone", 1, true) or srole:find("smith", 1, true) or srole:find("bs", 1, true)) then
+                    roleMatched = true
+                elseif (pLower:find("skin", 1, true) or pLower:find("leather", 1, true) or pLower:find("lw", 1, true)) and (srole:find("leather", 1, true) or srole:find("skin", 1, true) or srole:find("lw", 1, true)) then
+                    roleMatched = true
+                elseif pLower:find("cook", 1, true) and (srole:find("cook", 1, true) or srole:find("meat", 1, true) or srole:find("fish", 1, true)) then
+                    roleMatched = true
+                elseif (pLower:find("de", 1, true) or pLower:find("ench", 1, true)) and (srole:find("de", 1, true) or srole:find("ench", 1, true) or srole:find("disenchant", 1, true)) then
+                    roleMatched = true
+                end
+                if roleMatched then
+                    hasOverride = true
+                    -- Never treat a Bank alt as a learner unless they actually have the profession
+                    if not c.professions and c.tier ~= "BANK" and not self:HasExplicitMailStream(c, "bank_overflow") then
+                        hasProf = true
                         profRank = 150
                     end
                 end
+            end
 
-                if not matches and c.professions and c.professions.primary then
-                    for _, p in ipairs(c.professions.primary) do
-                        if targetProfession and self:ProfessionsMatch(targetProfession, p.name) then
-                            matches = true
-                            profRank = tonumber(p.rank) or 0
-                            break
-                        end
-                    end
+            if hasProf then
+                local alreadyKnown = false
+                if craftName and c.knownRecipes and c.knownRecipes[craftName] then
+                    alreadyKnown = true
+                elseif itemName and c.knownRecipes and c.knownRecipes[itemName] then
+                    alreadyKnown = true
                 end
 
-                if not matches and c.professions and c.professions.secondary then
-                    for _, s in ipairs(c.professions.secondary) do
-                        if targetProfession and self:ProfessionsMatch(targetProfession, s.name) then
-                            matches = true
-                            profRank = tonumber(s.rank) or 0
-                            break
-                        end
-                    end
-                end
-
-                if matches then
-                    local alreadyKnown = false
-                    if craftName and c.knownRecipes and c.knownRecipes[craftName] then
-                        alreadyKnown = true
-                    elseif itemName and c.knownRecipes and c.knownRecipes[itemName] then
-                        alreadyKnown = true
-                    end
-
-                    local knownPenalty = alreadyKnown and -5000 or 0
-                    local overrideScore = isOverride and 2000 or 0
+                if alreadyKnown then
+                    anyKnownByAlt = true
+                else
+                    local reqMetScore = (reqSkill and profRank >= reqSkill) and 1500 or 0
+                    local overrideScore = hasOverride and 500 or 0
                     local tierScore = (c.tier == "CORE" and 1000) or (c.tier == "RESERVE" and 500) or 100
                     local skillScore = profRank * 2
-                    local score = overrideScore + tierScore + skillScore + knownPenalty
+                    local score = reqMetScore + overrideScore + tierScore + skillScore
 
                     if score > bestScore then
                         bestScore = score
@@ -4840,11 +5083,13 @@ function ForeverAlts:FindBestRecipeLearner(targetProfession, preferredRole, craf
         end
     end
 
-    if not bestChar or bestScore < 0 then
+    if not bestChar then
         local mule = self:FindBankMule()
         if mule and self:IsMailCandidate(mule) then
-            return mule, "Bank Mule (Duplicate Recipe)"
+            local bankReason = anyKnownByAlt and "Bank Mule (Duplicate Recipe)" or "Bank Mule (Unneeded Recipe)"
+            return mule, bankReason
         end
+        return nil, nil
     end
 
     return bestChar, targetProfession and (targetProfession .. " (Learn)") or "Recipe"
@@ -5242,8 +5487,9 @@ function ForeverAlts:GetMaterialDestination(itemIdentifier, itemEquipLoc, itemCl
         category = "Recipe"
         local targetProf, preferredRole = self:GetRecipeProfessionAndRole(itemID, subclassID, itemName, itemSubTypeStr, itemLink, bagID, slot)
         local craftName = self:GetRecipeCraftName(itemName)
+        local _, _, reqSkill = self:ScanRecipeTooltip(itemID, itemLink, bagID, slot)
 
-        local learner, reason = self:FindBestRecipeLearner(targetProf, preferredRole, craftName, itemName)
+        local learner, reason = self:FindBestRecipeLearner(targetProf, preferredRole, craftName, itemName, reqSkill)
 
         -- If current player has this profession and has NOT learned it yet, keep it in bags only if current player should learn it
         if targetProf and self:ShouldCurrentPlayerLearnRecipe(targetProf, craftName, itemID, learner, itemLink, bagID, slot) then
@@ -5261,7 +5507,8 @@ function ForeverAlts:GetMaterialDestination(itemIdentifier, itemEquipLoc, itemCl
         category = "Trade Goods"
         if subclassID == 5 then
             category = "Cloth"
-            destChar = self:FindBestCrafterForTrade("Tailoring", "Tailor")
+            destChar = self:FindExplicitStreamRecipient("cloth")
+                or self:FindBestCrafterForTrade("Tailoring", "Tailor", "cloth")
             if destChar then
                 targetReason = "Tailoring"
             else
@@ -5273,15 +5520,19 @@ function ForeverAlts:GetMaterialDestination(itemIdentifier, itemEquipLoc, itemCl
             end
         elseif subclassID == 9 then
             category = "Herb"
-            destChar = self:FindBestCrafterForTrade("Alchemy", "Alch")
+            destChar = self:FindExplicitStreamRecipient("herbs")
+                or self:FindBestCrafterForTrade("Alchemy", "Alch", "herbs")
             targetReason = "Alchemy"
         elseif subclassID == 7 then
             category = "Ore/Stone"
-            destChar = self:FindBestCrafterForTrade("Blacksmithing", "Miner") or self:FindBestCrafterForTrade("Engineering", "Miner")
+            destChar = self:FindExplicitStreamRecipient("ore")
+                or self:FindBestCrafterForTrade("Blacksmithing", "Miner", "ore")
+                or self:FindBestCrafterForTrade("Engineering", "Miner", "ore")
             targetReason = "Blacksmithing/Engineering"
         elseif subclassID == 6 then
             category = "Leather"
-            destChar = self:FindBestCrafterForTrade("Leatherworking", "Skinner")
+            destChar = self:FindExplicitStreamRecipient("leather")
+                or self:FindBestCrafterForTrade("Leatherworking", "Skinner", "leather")
             targetReason = "Leatherworking"
         elseif subclassID == 8 then
             category = "Meat"
@@ -5293,8 +5544,14 @@ function ForeverAlts:GetMaterialDestination(itemIdentifier, itemEquipLoc, itemCl
             end
         elseif subclassID == 12 then
             category = "Enchanting Reagents"
-            destChar = self:FindBestCrafterForTrade("Enchanting", "DE")
+            destChar = self:FindExplicitStreamRecipient("ench")
+                or self:FindBestCrafterForTrade("Enchanting", "DE", "ench")
             targetReason = "Enchanting"
+        else
+            destChar = self:FindExplicitStreamRecipient("trade_misc")
+            if destChar then
+                targetReason = "Misc Trade Goods"
+            end
         end
     end
 
@@ -5313,12 +5570,19 @@ function ForeverAlts:GetMaterialDestination(itemIdentifier, itemEquipLoc, itemCl
         end
     end
 
-    -- 2. Disenchantable BoE Gear
+    -- 2. BoE Gear (Green+ only; White/Common gear stays in bags)
     if not destChar and (classID == 2 or classID == 4) and quality and quality >= 2 then
         if bindType == 2 or (equipLoc and equipLoc ~= "") then
-            category = "Disenchantable Gear"
-            destChar = self:FindBestCrafterForTrade("Enchanting", "DE")
-            targetReason = "Disenchanting (BoE)"
+            category = "BoE Gear"
+            destChar = self:FindExplicitStreamRecipient("boe")
+            if destChar then
+                targetReason = "BoE Gear"
+            else
+                destChar = self:FindBestCrafterForTrade("Enchanting", "DE", "boe")
+                if destChar then
+                    targetReason = "Disenchanting (BoE)"
+                end
+            end
         end
     end
 
@@ -5331,22 +5595,27 @@ function ForeverAlts:GetMaterialDestination(itemIdentifier, itemEquipLoc, itemCl
         end
     end
     if not destChar and isLockbox then
-        local chars = self:GetCharactersList("level", false)
-        for _, c in ipairs(chars) do
-            if c.classFile == "ROGUE" and self:IsMailCandidate(c) then
-                destChar = c
-                targetReason = "Lockpicking"
-                category = "Lockbox"
-                break
+        category = "Lockbox"
+        destChar = self:FindExplicitStreamRecipient("lockbox")
+        if destChar then
+            targetReason = "Lockboxes"
+        else
+            local chars = self:GetCharactersList("level", false)
+            for _, c in ipairs(chars) do
+                if c.classFile == "ROGUE" and self:IsMailCandidate(c) and not self:IsCharacterMailExcluded(c) then
+                    destChar = c
+                    targetReason = "Lockpicking"
+                    break
+                end
             end
         end
     end
 
-    -- 4. Fallback to Bank Mule (Cooking materials are excluded from bank mule fallback)
+    -- 4. Fallback to Bank Overflow / Bank Mule (Cooking & White gear excluded)
     if not destChar and category and category ~= "Meat" and category ~= "Cooking" then
         destChar = self:FindBankMule()
         if destChar and self:IsMailCandidate(destChar) then
-            targetReason = "Bank Mule (Storage)"
+            targetReason = "Bank Overflow"
         else
             destChar = nil
         end
@@ -5364,6 +5633,84 @@ function ForeverAlts:GetMaterialDestination(itemIdentifier, itemEquipLoc, itemCl
         category = category or "Trade Good",
         isCurrentPlayer = false,
     }
+end
+
+function ForeverAlts:GetMailRoutingOverview()
+    local overview = {}
+    local bankMule = self:FindBankMule()
+
+    local function ResolveRogueOrLockbox()
+        local exp = self:FindExplicitStreamRecipient("lockbox")
+        if exp then return exp, "Lockboxes" end
+        local chars = self:GetCharactersList("level", false)
+        for _, c in ipairs(chars) do
+            if c.classFile == "ROGUE" and self:IsMailCandidate(c) and not self:IsCharacterMailExcluded(c) then
+                return c, "Lockpicking"
+            end
+        end
+        return bankMule, bankMule and "Bank Overflow" or nil
+    end
+
+    local entries = {
+        { key = "cloth",      label = "Cloth",    resolve = function()
+            local d = self:FindExplicitStreamRecipient("cloth")
+                or self:FindBestCrafterForTrade("Tailoring", "Tailor", "cloth")
+                or self:FindBestCrafterForTrade("First Aid", "First Aid")
+            return d or bankMule, d and "Tailor/FA" or (bankMule and "Overflow" or nil)
+        end },
+        { key = "herbs",      label = "Herbs",    resolve = function()
+            local d = self:FindExplicitStreamRecipient("herbs")
+                or self:FindBestCrafterForTrade("Alchemy", "Alch", "herbs")
+            return d or bankMule, d and "Alchemy" or (bankMule and "Overflow" or nil)
+        end },
+        { key = "ore",        label = "Ore",      resolve = function()
+            local d = self:FindExplicitStreamRecipient("ore")
+                or self:FindBestCrafterForTrade("Blacksmithing", "Miner", "ore")
+                or self:FindBestCrafterForTrade("Engineering", "Miner", "ore")
+            return d or bankMule, d and "Smith/Eng" or (bankMule and "Overflow" or nil)
+        end },
+        { key = "leather",    label = "Leather",  resolve = function()
+            local d = self:FindExplicitStreamRecipient("leather")
+                or self:FindBestCrafterForTrade("Leatherworking", "Skinner", "leather")
+            return d or bankMule, d and "LW" or (bankMule and "Overflow" or nil)
+        end },
+        { key = "ench",       label = "Ench",     resolve = function()
+            local d = self:FindExplicitStreamRecipient("ench")
+                or self:FindBestCrafterForTrade("Enchanting", "DE", "ench")
+            return d or bankMule, d and "Ench" or (bankMule and "Overflow" or nil)
+        end },
+        { key = "trade_misc", label = "Misc",     resolve = function()
+            local d = self:FindExplicitStreamRecipient("trade_misc")
+            return d or bankMule, d and "Misc" or (bankMule and "Overflow" or nil)
+        end },
+        { key = "boe",        label = "BoE",      resolve = function()
+            local exp = self:FindExplicitStreamRecipient("boe")
+            if exp then return exp, "BoE" end
+            local de = self:FindBestCrafterForTrade("Enchanting", "DE", "boe")
+            return de or bankMule, de and "DE" or (bankMule and "Overflow" or nil)
+        end },
+        { key = "lockbox",    label = "Lockbox",  resolve = ResolveRogueOrLockbox },
+        { key = "scrolls",    label = "Scrolls",  resolve = function()
+            local r = self.FindMageScrollReceiver and self:FindMageScrollReceiver()
+            return r, r and "Mage" or nil
+        end },
+        { key = "overflow",   label = "Overflow", resolve = function()
+            return bankMule, bankMule and "Bank" or nil
+        end },
+    }
+
+    for _, entry in ipairs(entries) do
+        local dest, reason = entry.resolve()
+        table.insert(overview, {
+            key = entry.key,
+            label = entry.label,
+            destChar = dest,
+            destName = dest and (dest.name or "Unknown") or nil,
+            classFile = dest and dest.classFile or nil,
+            reason = reason,
+        })
+    end
+    return overview
 end
 
 function ForeverAlts:GetMailReadySummary()

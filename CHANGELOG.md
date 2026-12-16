@@ -5,6 +5,18 @@ All notable changes to **ForeverAlts** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.2] - 2026-12-16
+
+### Added
+- **Multi-Select Mail Routing & Bank Overflow**: Replaced single-select mail presets with multi-select stream checkboxes in the Mail Routing dialog (`Cloth`, `Herbs`, `Ore & Stone`, `Leather & Hides`, `Enchanting Mats`, `Gems / Elemental / Misc`, `BoE Gear (Green+)`, `Lockboxes`, `Bank Overflow (Catch-All)`, and `Exclude`), so Bank Alts can explicitly claim BoEs, Leathers, Ores, or Misc Trade Goods while keeping Enchanting mats separate or acting as catch-all overflow.
+- **Overflow Maxed (300) Crafters to Bank**: Added `skipMaxedCrafters` setting (enabled by default; toggleable in the Tab 7 banner, Settings Dialog, or `/falts overflowbank`) so auto-matched rank-300 crafters stop claiming crafting materials and automatically overflow them to the Bank Alt unless explicitly overridden.
+- **Tab 7 Active Mail Routing Summary Banner**: Added an at-a-glance summary strip on Tab 7 showing the resolved recipient for every material category (`Cloth`, `Herbs`, `Ore`, `Leather`, `Ench`, `Misc`, `BoE`, `Lockbox`, `Scrolls`, `Overflow`).
+
+### Fixed
+- **Learnable vs. Bank Recipe Routing**: Recipes now only route as learnable to alts who actually have that profession and haven't learned it yet (never falsely routing recipes to a Bank Alt as a learner); unneeded or duplicate recipes cleanly fall back to the Bank Alt (`Bank Mule (Unneeded Recipe)` / `Bank Mule (Duplicate Recipe)`).
+- **White Gear Protection**: Explicitly preserved White/Common equipment (`quality == 1`) in player bags while continuing to route White crafting trade goods normally.
+- **WoW Forever (`16001`) Container Numbering**: Fixed carried bag scanning (`Enum.BagIndex.Backpack` `0` through `Enum.BagIndex.ReagentBag` `5`) and Mail Routing so the Reagent Bag is scanned as carried inventory, Keyring (`-1`) and unimplemented `-3` are excluded, and character bank tabs are scanned via `C_Bank.FetchPurchasedBankTabIDs` (`CharacterBankTab_1`–`CharacterBankTab_9`, `6`–`14`) with snapshot rollback on unavailable bank reads.
+
 ## [1.4.1] - 2026-12-09
 
 ### Fixed

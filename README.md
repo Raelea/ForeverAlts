@@ -37,6 +37,7 @@ Gathering materials on one character only to need them on another is part of the
 You can assign characters with crafting professions as recipients for the relevant reagents and materials. You can also designate a primary cook to receive meat and other cooking supplies, or opt into First Aid cloth routing.
 
 - **Mage Comprehension Scrolls (Tiers 1–4)**: Designate a single alt via `[ MAGE SCROLLS ]` in the Mail Routing dialog or `/falts scrolls <alt>` to automatically receive both untranslated world drops (`Scroll: ...`) and deciphered Comprehension Scrolls, even when *Auto-Mail Consumables* is disabled.
+- **Multi-Select Mail Streams & Bank Overflow**: Configure multiple checkboxes per character (`Cloth`, `Herbs`, `Ore & Stone`, `Leather & Hides`, `Enchanting Mats`, `Gems / Elemental / Misc`, `BoE Gear (Green+)`, `Lockboxes`, `Bank Overflow`, `Exclude`). Bank alts automatically catch unassigned/unneeded items and overflow from maxed (`300`) crafters (`/falts overflowbank`), unneeded/duplicate recipes route to Bank while learnable recipes route to crafters, and White gear always stays safely in your bags.
 - The mailing route feature is deliberately straightforward: configure who should receive what, and let your characters work together instead of leaving useful materials scattered across your roster.
 
 ### Character and Progression Tracking
@@ -146,6 +147,7 @@ You can type commands into the in-game chat (`/falts`, `/foreveralts`, or `/fa` 
 | `/falts mailignore <item>` | Add an item to the mail ignore list |
 | `/falts mailunignore <item>` | Remove an item from the mail ignore list |
 | `/falts mailconsumables` | Toggle auto-routing of food/water/potions (safe by default) |
+| `/falts overflowbank` | Toggle overflowing maxed (`300`) crafter materials to Bank Alt |
 | `/falts sortbags` | Trigger bag auto-sort and consolidation |
 | `/falts sortbtn [reset]` | Toggle `[S]` sort button on bags (or reset auto-detection) |
 | `/falts tooltip [mail\|reset]` | Toggle alt count tooltips, mail router tags, or reset auto-detection |

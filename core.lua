@@ -1101,6 +1101,18 @@ local function SlashHandler(msg)
         local enabled = ForeverAlts:ToggleGroupByFaction()
         ForeverAlts:Print(string.format("Roster faction grouping is now %s.", enabled and "|cff00ff66ENABLED|r (Alliance then Horde)" or "|cffffb033DISABLED|r (Strict column sorting)"))
 
+    elseif cmd == "overflowbank" or cmd == "skipmaxed" then
+        local argLower = (arg or ""):lower()
+        local enable = nil
+        if argLower == "on" or argLower == "true" or argLower == "1" then
+            enable = true
+        elseif argLower == "off" or argLower == "false" or argLower == "0" then
+            enable = false
+        end
+        local enabled = ForeverAlts:ToggleSkipMaxedCrafters(enable)
+        ForeverAlts:Print(string.format("Overflow maxed (300) crafters to Bank: %s.",
+            enabled and "|cff00ff66ENABLED|r" or "|cffffb033DISABLED|r"))
+
     elseif cmd == "copychat" or cmd == "chatcopy" or cmd == "clonechat" then
         if not arg or arg == "" then
             ForeverAlts:Print("Usage: |cff00ff66/fa copychat <character_name>|r (or configure in Settings Dialog)")
