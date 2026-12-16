@@ -5301,7 +5301,7 @@ function ForeverAlts:RunSelfTest()
                     faction = "Alliance", classFile = "ROGUE", level = 1,
                     tier = "BANK",
                     money = 50000,
-                    mailStreams = { bankOverflow = true },
+                    mailStreams = { bank_overflow = true },
                     professions = { primary = {} },
                 },
                 ["HordeAlt-Forever"] = {
