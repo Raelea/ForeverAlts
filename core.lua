@@ -195,6 +195,7 @@ end
 do
     local ok = pcall(eventFrame.RegisterEvent, eventFrame, "BAG_UPDATE_DELAYED")
     if not ok then pcall(eventFrame.RegisterEvent, eventFrame, "BAG_UPDATE") end
+    pcall(eventFrame.RegisterEvent, eventFrame, "PLAYER_EQUIPMENT_CHANGED")
     pcall(eventFrame.RegisterEvent, eventFrame, "PLAYERBANKBAGSLOTS_CHANGED")
     pcall(eventFrame.RegisterEvent, eventFrame, "BANK_TABS_CHANGED")
 end
@@ -456,7 +457,7 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
         ForeverAlts:ScheduleInventoryScan(ForeverAlts.isBankOpen == true or event == "PLAYERBANKSLOTS_CHANGED")
         ForeverAlts:RequestRender()
 
-    elseif event == "BAG_UPDATE_DELAYED" or event == "BAG_UPDATE" then
+    elseif event == "BAG_UPDATE_DELAYED" or event == "BAG_UPDATE" or event == "PLAYER_EQUIPMENT_CHANGED" then
         ForeverAlts:ScheduleInventoryScan(ForeverAlts.isBankOpen == true)
         if ForeverAlts.UpdateBagSortButtonAnchor and not (InCombatLockdown and InCombatLockdown()) then
             ForeverAlts:UpdateBagSortButtonAnchor()
@@ -499,6 +500,9 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
             end)
         end
         ForeverAlts:ScanMailInbox()
+        if ForeverAlts.ScanCurrentInventory then
+            ForeverAlts:ScanCurrentInventory(ForeverAlts.isBankOpen == true)
+        end
         ForeverAlts:RequestRender()
         if ForeverAlts.InitMailAutoFillButton then ForeverAlts:InitMailAutoFillButton() end
         if ForeverAlts.UpdateMailAutoFillButton then ForeverAlts:UpdateMailAutoFillButton() end
@@ -512,6 +516,9 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
 
     elseif event == "MAIL_INBOX_UPDATE" then
         ForeverAlts:ScanMailInbox()
+        if ForeverAlts.ScanCurrentInventory then
+            ForeverAlts:ScanCurrentInventory(ForeverAlts.isBankOpen == true)
+        end
         ForeverAlts:RequestRender()
 
     elseif event == "MAIL_SEND_SUCCESS" or event == "MAIL_SUCCESS" then
@@ -520,6 +527,9 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
             or (SendMailNameEditBox and SendMailNameEditBox.GetText and SendMailNameEditBox:GetText())
         ForeverAlts.lastMailSendTarget = nil
         local wasTopUp = ForeverAlts.ConfirmSentGoldTopUp and ForeverAlts:ConfirmSentGoldTopUp()
+        if not wasTopUp and ForeverAlts.ConfirmSentBagMail then
+            ForeverAlts:ConfirmSentBagMail(sentTarget)
+        end
         if sentTarget and sentTarget ~= "" and ForeverAlts.RecordOutgoingMailToAlt then
             ForeverAlts:RecordOutgoingMailToAlt(sentTarget, 1)
             ForeverAlts:RequestRender()
@@ -574,6 +584,7 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
     elseif event == "MAIL_CLOSED" then
         ForeverAlts.hasAnnouncedMailThisSession = nil
         ForeverAlts.activeTopUpDraft = nil
+        ForeverAlts.activeBagMailDraft = nil
 
     elseif event == "HEARTHSTONE_BOUND" then
         ForeverAlts:CollectCurrentCharacter()

@@ -5,6 +5,15 @@ All notable changes to **ForeverAlts** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.0] - 2026-12-17
+
+### Added
+- **Smart Bag Auto-Routing**: Automatically detects loose tradeable bags in your inventory (`GetBagItemInfo`, `ParseBagTooltipMeta` with `(%d+)[%s%-]+[Ss]lot`) and routes them to same-faction/realm alts via `[ AUTO-FILL ]` (`ResolveBagDestination`):
+  - **Self-Upgrade Guard**: Never auto-mails a bag if it fills an empty slot or is a slot-count upgrade for the currently logged-in character (personal, reagent, bank bag slots, or eligible specialty bag).
+  - **Priority Routing**: Sends loose bags first to the highest-level alt missing a personal bag slot, then to the highest-level alt needing a personal bag slot upgrade, then to alts missing or upgrading reagent/bank bag slots, then specialty bags to eligible alts missing them, and finally falls back to your designated Bank Alt for sale.
+  - **Largest-First Splitting & In-Transit Tracking**: Splits multiple carried bags across needy alts without exceeding any recipient's usable slots, exempts alt upgrade routes from the sell-vs-mail profit guard, tracks `pendingBagsInTransit` via `ConfirmSentBagMail` until cleared by `ScanMailInbox`, and refreshes mail routing immediately on `PLAYER_EQUIPMENT_CHANGED`, `MAIL_SHOW`, and `MAIL_INBOX_UPDATE`.
+  - **Unit Tests**: Added test block `46` (`46a`–`46g`) covering missing/upgrade priority, multi-bag splitting, self-upgrade guard, bank/reagent/specialty bags, excluded stream handling, tooltip parsing, in-transit tracking, and soulbound guards.
+
 ## [1.6.1] - 2026-12-17
 
 ### Fixed

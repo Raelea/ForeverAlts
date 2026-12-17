@@ -6059,6 +6059,314 @@ function ForeverAlts:RunSelfTest()
         CLIAltsDB = ForeverAltsDB
     end
 
+    do -- 46. Smart Bag Auto-Routing (Carried, Reagent, Bank Slots, Specialty, Self-Guard & Splitting)
+        local prevDB = ForeverAltsDB
+        local prevPrimary = self.curPlayerPrimary
+        local prevName = self.curPlayerName
+        local prevFull = self.curPlayerFullName
+        local prevKey = self.curPlayerKey
+        local prevGetItemInfo = self.GetItemInfo
+        local prevGetItemInstant = self.GetItemInfoInstant
+        local prevGetNumSlots = self.GetNumContainerSlots
+        local prevGetItemData = self.GetContainerItemData
+        local prevUnitFaction = UnitFactionGroup
+
+        -- Mock bag catalog:
+        -- 4238: Linen Bag (6-slot standard, 10c vendor -> tests profit guard exemption for alt equip!)
+        -- 4245: Small Silk Pack (10-slot standard, 500c)
+        -- 14046: Runecloth Bag (14-slot standard, 2000c)
+        -- 14155: Mooncloth Bag (16-slot standard, 4000c)
+        -- 99001: Tailor's Reagent Satchel (20-slot reagent, class=1, sub=11)
+        -- 22250: Herb Pouch (12-slot herb bag, class=1, sub=2)
+        -- 22243: Small Soul Pouch (12-slot soul bag, class=1, sub=1)
+        -- 99002: Bound Satchel (16-slot standard, bindType=1 BoP)
+        local mockBagItems = {
+            [4238]  = { "Linen Bag",                nil, 1, 10, 0, "Container", "Bag",           6,  "INVTYPE_BAG", 0, 10,   1, 0,  0 },
+            [4245]  = { "Small Silk Pack",          nil, 2, 20, 0, "Container", "Bag",           1,  "INVTYPE_BAG", 0, 500,  1, 0,  0 },
+            [14046] = { "Runecloth Bag",            nil, 2, 40, 0, "Container", "Bag",           1,  "INVTYPE_BAG", 0, 2000, 1, 0,  0 },
+            [14155] = { "Mooncloth Bag",            nil, 2, 50, 0, "Container", "Bag",           1,  "INVTYPE_BAG", 0, 4000, 1, 0,  0 },
+            [99001] = { "Tailor's Reagent Satchel", nil, 2, 10, 0, "Container", "Reagent Bag",   1,  "INVTYPE_BAG", 0, 1000, 1, 11, 0 },
+            [22250] = { "Herb Pouch",               nil, 2, 20, 0, "Container", "Herb Bag",      1,  "INVTYPE_BAG", 0, 800,  1, 2,  0 },
+            [22243] = { "Small Soul Pouch",         nil, 2, 20, 0, "Container", "Soul Bag",      1,  "INVTYPE_BAG", 0, 800,  1, 1,  0 },
+            [99002] = { "Bound Satchel",            nil, 3, 20, 0, "Container", "Bag",           1,  "INVTYPE_BAG", 0, 800,  1, 0,  1 },
+        }
+        self.GetItemInfo = function(_, id)
+            local row = mockBagItems[tonumber(id)]
+            if row then return unpack(row) end
+            return nil
+        end
+        self.GetItemInfoInstant = function(_, id)
+            local row = mockBagItems[tonumber(id)]
+            if row then return tonumber(id), row[6], row[7], row[9], 0, row[12], row[13] end
+            return nil
+        end
+        -- Provide slot size via C_TooltipInfo for custom Reagent Satchel (99001) and hyphenated 6-Slot Bag (99003)
+        mockBagItems[99003] = { "Canvas Latchbag", nil, 1, 10, 0, "Container", "Bag", 1, "INVTYPE_BAG", 0, 100, 1, 0, 0 }
+        local prevTooltipInfo = C_TooltipInfo
+        C_TooltipInfo = {
+            GetItemByID = function(id)
+                if tonumber(id) == 99001 then
+                    return { lines = { { leftText = "20 Slot Reagent Bag" } } }
+                elseif tonumber(id) == 99003 then
+                    return { lines = { { leftText = "6-Slot Bag" } } }
+                end
+                return nil
+            end,
+        }
+        UnitFactionGroup = function() return "Alliance", "Alliance" end
+
+        local function MakeCarried(b1, b2, b3, b4, rSize)
+            return {
+                { bagID = 0, tag = "BP", size = 16, used = 0 },
+                { bagID = 1, tag = "1",  size = b1, used = 0 },
+                { bagID = 2, tag = "2",  size = b2, used = 0 },
+                { bagID = 3, tag = "3",  size = b3, used = 0 },
+                { bagID = 4, tag = "4",  size = b4, used = 0 },
+                { bagID = 5, tag = "R",  size = rSize or 0, used = 0 },
+            }
+        end
+        local function MakeBank(s1, s2)
+            return {
+                { bagID = -1, tag = "Base", size = 28, used = 0, isBase = true, locked = false },
+                { bagID = 6,  tag = "B1",   size = s1, used = 0, locked = false },
+                { bagID = 7,  tag = "B2",   size = s2, used = 0, locked = false },
+            }
+        end
+
+        local bagDB = {
+            settings = {
+                mailProfitGuard = true,
+                mailFullStacksOnly = true,
+                ignoredMailItems = {},
+                rulesetMode = "NORMAL",
+            },
+            characters = {
+                ["Sender-Forever"] = {
+                    name = "Sender", fullName = "Sender-Forever",
+                    faction = "Alliance", classFile = "PALADIN", level = 60, realm = "Forever",
+                    bags = {
+                        carried = MakeCarried(14, 14, 14, 14, 20),
+                        bankBags = MakeBank(14, 14),
+                    },
+                    professions = { primary = {}, secondary = {} },
+                },
+                ["HighMissing-Forever"] = {
+                    name = "HighMissing", fullName = "HighMissing-Forever",
+                    faction = "Alliance", classFile = "WARRIOR", level = 40, realm = "Forever",
+                    bags = {
+                        carried = MakeCarried(10, 10, 10, 0, 0), -- 1 missing carried bag, 0 reagent
+                        bankBags = MakeBank(0, 0),
+                    },
+                    professions = { primary = { { name = "Mining", rank = 150 } }, secondary = {} },
+                },
+                ["LowMissing-Forever"] = {
+                    name = "LowMissing", fullName = "LowMissing-Forever",
+                    faction = "Alliance", classFile = "MAGE", level = 15, realm = "Forever",
+                    mailStreams = { exclude = true }, -- excluded from material streams, still receives missing/upgrade bags
+                    bags = {
+                        carried = MakeCarried(8, 8, 8, 0, 10), -- 1 missing carried bag, 10-slot reagent
+                        bankBags = MakeBank(0, 0),
+                    },
+                    professions = { primary = { { name = "Herbalism", rank = 75 } }, secondary = {} },
+                },
+                ["MidUpgrade-Forever"] = {
+                    name = "MidUpgrade", fullName = "MidUpgrade-Forever",
+                    faction = "Alliance", classFile = "WARLOCK", level = 30, realm = "Forever",
+                    bags = {
+                        carried = MakeCarried(6, 10, 10, 10, 20), -- full carried, smallest 6
+                        bankBags = MakeBank(6, 8),
+                    },
+                    professions = { primary = { { name = "Herbalism", rank = 200 } }, secondary = {} },
+                },
+                ["BankAlt-Forever"] = {
+                    name = "BankAlt", fullName = "BankAlt-Forever",
+                    faction = "Alliance", classFile = "ROGUE", level = 1, realm = "Forever",
+                    tier = "BANK",
+                    mailStreams = { bank_overflow = true },
+                    bags = {
+                        carried = MakeCarried(14, 14, 14, 14, 20),
+                        bankBags = MakeBank(14, 14),
+                    },
+                    professions = { primary = {}, secondary = {} },
+                },
+            },
+        }
+
+        ForeverAltsDB = bagDB; ForeverAltsDB = bagDB
+        self.curPlayerPrimary = "Sender"
+        self.curPlayerName = "Sender"
+        self.curPlayerFullName = "Sender-Forever"
+        self.curPlayerKey = "Sender-Forever"
+
+        -- 46a. Missing bag prioritizes highest-level alt missing a bag (HighMissing Lvl 40 > LowMissing Lvl 15)
+        local dMissing = self:GetMaterialDestination(4238, "INVTYPE_BAG", 1, 0, 1, nil, 0, 1)
+        Assert(dMissing ~= nil and dMissing.destName == "HighMissing" and dMissing.reason:find("Bag Missing") ~= nil,
+            "BagsRoute: Sends Linen Bag to highest-level alt missing a bag (HighMissing Lvl 40)")
+        local dHyphen = self:GetMaterialDestination(99003, "INVTYPE_BAG", 1, 0, 1, nil, 0, 1)
+        Assert(dHyphen ~= nil and dHyphen.destName == "HighMissing" and dHyphen.reason:find("6%-Slot") ~= nil,
+            "BagsRoute: Parses hyphenated '6-Slot Bag' tooltip size cleanly")
+
+        -- 46b. Multi-bag splitting & never over-sending: carrying 3x Linen Bags -> 1 to HighMissing, 1 to LowMissing, 1 to BankAlt (sell)
+        local inv = {
+            [0] = {
+                { id = 4238, count = 1 },
+                { id = 4238, count = 1 },
+                { id = 4238, count = 1 },
+            },
+        }
+        self.GetNumContainerSlots = function(_, b) return inv[b] and #inv[b] or 0 end
+        self.GetContainerItemData = function(_, b, s)
+            local it = inv[b] and inv[b][s]
+            if it then return it.id, it.count, string.format("|cffffffff|Hitem:%d|h[%s]|h|r", it.id, mockBagItems[it.id][1]) end
+            return nil
+        end
+        local sumSplit = self:GetMailReadySummary()
+        Assert(sumSplit.byRecipient["HighMissing"] ~= nil and #sumSplit.byRecipient["HighMissing"].items == 1,
+            "BagsRoute: Splits multi-bag batch — sends exactly 1 bag to HighMissing (who only had 1 empty slot)")
+        Assert(sumSplit.byRecipient["LowMissing"] ~= nil and #sumSplit.byRecipient["LowMissing"].items == 1,
+            "BagsRoute: Splits multi-bag batch — sends 2nd bag to LowMissing")
+        Assert(sumSplit.byRecipient["BankAlt"] == nil,
+            "BagsRoute: Cheap 10c Linen Bag excess for BankAlt sale is still skipped by Profit Guard")
+
+        -- With a 500c Small Silk Pack (10-slot) as the 3rd bag: fills HighMissing, LowMissing, and upgrades MidUpgrade (6->10)
+        inv[0] = {
+            { id = 4238, count = 1 },
+            { id = 4238, count = 1 },
+            { id = 4245, count = 1 }, -- 10-slot Small Silk Pack (largest allocated first!)
+        }
+        local sumUpgradeSplit = self:GetMailReadySummary()
+        Assert(sumUpgradeSplit.byRecipient["HighMissing"] ~= nil and sumUpgradeSplit.byRecipient["HighMissing"].items[1].itemID == 4245,
+            "BagsRoute: Allocates largest bag (Small Silk Pack 10-slot) first to highest-priority needing alt (HighMissing)")
+        Assert(sumUpgradeSplit.byRecipient["LowMissing"] ~= nil and sumUpgradeSplit.byRecipient["LowMissing"].items[1].itemID == 4238,
+            "BagsRoute: Second alt missing a bag receives Linen Bag")
+
+        -- 46c. Self-upgrade guard: if Sender is missing a bag or has a smaller bag (< S), DO NOT auto-mail it
+        bagDB.characters["Sender-Forever"].bags.carried = MakeCarried(14, 14, 14, 0, 20)
+        inv[0] = {
+            { id = 14046, count = 1 }, -- 14-slot Runecloth Bag
+        }
+        local sumSelfKeep = self:GetMailReadySummary()
+        Assert(sumSelfKeep.totalPackages == 0,
+            "BagsRoute: Self-upgrade guard holds bag when current player has an empty carried slot")
+
+        bagDB.characters["Sender-Forever"].bags.carried = MakeCarried(10, 14, 14, 14, 20) -- smallest 10 < 14
+        local sumSelfUpgrade = self:GetMailReadySummary()
+        Assert(sumSelfUpgrade.totalPackages == 0,
+            "BagsRoute: Self-upgrade guard holds 14-slot bag when current player has a 10-slot bag")
+
+        -- Carrying TWO 14-slot bags while Sender needs 1 upgrade: Sender keeps 1, mails the 2nd!
+        inv[0] = {
+            { id = 14046, count = 1 },
+            { id = 14046, count = 1 },
+        }
+        local sumSelfPlusOne = self:GetMailReadySummary()
+        Assert(sumSelfPlusOne.totalAttachments == 1 and sumSelfPlusOne.byRecipient["HighMissing"] ~= nil,
+            "BagsRoute: Self keeps 1 upgrade bag and mails the spare 2nd bag to HighMissing")
+
+        -- 46d. Bank slots routing once all carried bags are full
+        bagDB.characters["Sender-Forever"].bags.carried = MakeCarried(14, 14, 14, 14, 20)
+        bagDB.characters["HighMissing-Forever"].bags.carried = MakeCarried(14, 14, 14, 14, 0)
+        bagDB.characters["LowMissing-Forever"].bags.carried = MakeCarried(14, 14, 14, 14, 10)
+        bagDB.characters["MidUpgrade-Forever"].bags.carried = MakeCarried(14, 14, 14, 14, 20)
+        inv[0] = { { id = 4245, count = 1 } } -- 10-slot Small Silk Pack (smaller than 14 carried, fits bank!)
+        local sumBankMissing = self:GetMailReadySummary()
+        Assert(sumBankMissing.byRecipient["HighMissing"] ~= nil
+            and sumBankMissing.byRecipient["HighMissing"].items[1].reason:find("Bank Bag Missing") ~= nil,
+            "BagsRoute: Routes to highest-level alt with empty Bank Bag slot once carried bags are full")
+
+        -- Once bank slots are full too, upgrades smallest bank bag (MidUpgrade 6->10), else sends to BankAlt to sell
+        bagDB.characters["HighMissing-Forever"].bags.bankBags = MakeBank(14, 14)
+        bagDB.characters["LowMissing-Forever"].bags.bankBags = MakeBank(14, 14)
+        local sumBankUpgrade = self:GetMailReadySummary()
+        Assert(sumBankUpgrade.byRecipient["MidUpgrade"] ~= nil
+            and sumBankUpgrade.byRecipient["MidUpgrade"].items[1].reason:find("Bank Bag Upgrade") ~= nil,
+            "BagsRoute: Upgrades alt bank bag (MidUpgrade 6->10) when no empty bank slots remain")
+
+        bagDB.characters["MidUpgrade-Forever"].bags.bankBags = MakeBank(14, 14)
+        local sumBankSell = self:GetMailReadySummary()
+        Assert(sumBankSell.byRecipient["BankAlt"] ~= nil
+            and sumBankSell.byRecipient["BankAlt"].items[1].reason == "Bank Mule (Sell Bag)",
+            "BagsRoute: Falls back to Bank Alt for sale when no alt needs/upgrades the bag")
+
+        -- 46e. Reagent Bag routing (missing -> upgrade -> self guard -> Bank Alt sell)
+        inv[0] = { { id = 99001, count = 1 } } -- 20-slot Reagent Satchel
+        local sumReagentMissing = self:GetMailReadySummary()
+        Assert(sumReagentMissing.byRecipient["HighMissing"] ~= nil
+            and sumReagentMissing.byRecipient["HighMissing"].items[1].reason:find("Reagent") ~= nil,
+            "BagsRoute: Routes Reagent Bag to alt missing Reagent Bag slot (HighMissing)")
+        bagDB.characters["HighMissing-Forever"].bags.carried[6].size = 20
+        local sumReagentUpgrade = self:GetMailReadySummary()
+        Assert(sumReagentUpgrade.byRecipient["LowMissing"] ~= nil
+            and sumReagentUpgrade.byRecipient["LowMissing"].items[1].reason:find("Reagent") ~= nil,
+            "BagsRoute: Routes Reagent Bag to upgrade alt's 10-slot Reagent Bag (LowMissing)")
+        bagDB.characters["LowMissing-Forever"].bags.carried[6].size = 20
+        local sumReagentSell = self:GetMailReadySummary()
+        Assert(sumReagentSell.byRecipient["BankAlt"] ~= nil
+            and sumReagentSell.byRecipient["BankAlt"].items[1].reason == "Bank Mule (Sell Bag)",
+            "BagsRoute: Sends spare Reagent Bag to Bank Alt for sale once all alts have >=20 reagent bags")
+
+        -- 46f. Specialty Bag routing (Herb Pouch -> highest Herbalist MidUpgrade Lvl 30 > LowMissing Lvl 15; Soul Pouch -> Warlock; else Bank Alt)
+        inv[0] = {
+            { id = 22250, count = 1 }, -- Herb Pouch (MidUpgrade Lvl 30 Herbalist)
+            { id = 22243, count = 1 }, -- Small Soul Pouch (MidUpgrade Lvl 30 Warlock)
+        }
+        local sumSpec = self:GetMailReadySummary()
+        Assert(sumSpec.byRecipient["MidUpgrade"] ~= nil and #sumSpec.byRecipient["MidUpgrade"].items == 2,
+            "BagsRoute: Specialty bags route to eligible Herbalist and Warlock missing those specialties")
+        bagDB.characters["MidUpgrade-Forever"].bags.carried[4].name = "Small Soul Pouch"
+        bagDB.characters["MidUpgrade-Forever"].bags.carried[4].itemID = 22243
+        bagDB.characters["MidUpgrade-Forever"].bags.carried[4].size = 12
+        inv[0] = { { id = 22243, count = 1 } }
+        local sumSpecSell = self:GetMailReadySummary()
+        Assert(sumSpecSell.byRecipient["BankAlt"] ~= nil
+            and sumSpecSell.byRecipient["BankAlt"].items[1].reason == "Bank Mule (Sell Bag)",
+            "BagsRoute: Sends Soul Pouch to Bank Alt for sale once Warlock already has >=12 Soul Bag")
+
+        -- 46g. In-transit persistence & Soulbound guard
+        bagDB.characters["HighMissing-Forever"].bags.carried = MakeCarried(10, 10, 10, 0, 0) -- needs 1 carried bag
+        inv[0] = { { id = 4238, count = 1 }, { id = 99002, count = 1 } } -- Linen Bag + Soulbound Satchel
+        SendMailFrame:Show()
+        local okFillBag, destBagName, attachedBagCnt = self:FillSendMailNextBatch("HighMissing", true)
+        Assert(okFillBag == true and destBagName == "HighMissing" and attachedBagCnt == 1,
+            "BagsRoute: FillSendMailNextBatch attaches Linen Bag to HighMissing and ignores Soulbound Satchel")
+        local okConfBag = self:ConfirmSentBagMail("HighMissing")
+        Assert(okConfBag == true and bagDB.characters["HighMissing-Forever"].pendingBagsInTransit ~= nil
+            and #bagDB.characters["HighMissing-Forever"].pendingBagsInTransit == 1,
+            "BagsRoute: ConfirmSentBagMail records in-transit bag on HighMissing immediately")
+        inv[0] = { { id = 4238, count = 1 } }
+        local sumAfterTransit = self:GetMailReadySummary()
+        Assert(sumAfterTransit.byRecipient["HighMissing"] == nil,
+            "BagsRoute: HighMissing is no longer queued once bag is in transit")
+
+        -- ScanMailInbox with 0 items clears pendingBagsInTransit
+        local prevInboxNum = GetInboxNumItems
+        local prevInboxHdr = GetInboxHeaderInfo
+        self.curPlayerPrimary = "HighMissing"
+        self.curPlayerName = "HighMissing"
+        self.curPlayerFullName = "HighMissing-Forever"
+        self.curPlayerKey = "HighMissing-Forever"
+        GetInboxNumItems = function() return 0 end
+        GetInboxHeaderInfo = function() return nil end
+        self:ScanMailInbox()
+        Assert(bagDB.characters["HighMissing-Forever"].pendingBagsInTransit == nil,
+            "BagsRoute: ScanMailInbox clears pendingBagsInTransit when mailbox is empty")
+
+        GetInboxNumItems = prevInboxNum
+        GetInboxHeaderInfo = prevInboxHdr
+        C_TooltipInfo = prevTooltipInfo
+        UnitFactionGroup = prevUnitFaction
+        self.GetItemInfo = prevGetItemInfo
+        self.GetItemInfoInstant = prevGetItemInstant
+        self.GetNumContainerSlots = prevGetNumSlots
+        self.GetContainerItemData = prevGetItemData
+        self.activeBagMailDraft = nil
+        self.curPlayerPrimary = prevPrimary
+        self.curPlayerName = prevName
+        self.curPlayerFullName = prevFull
+        self.curPlayerKey = prevKey
+        ForeverAltsDB = prevDB; ForeverAltsDB = ForeverAltsDB
+    end
+
     -- Restore master state
     if masterState.db then
         ForeverAltsDB = masterState.db; ForeverAltsDB = ForeverAltsDB
