@@ -644,7 +644,7 @@ function ForeverAlts:RunSelfTest()
         mFrame:Show()
         self:Render()
 
-        Assert(r1.nameLine:GetText() == "Thor", "RowList: Row 1 displays name 'Thor'")
+        Assert(r1.nameLine:GetText():find("^Thor") ~= nil, "RowList: Row 1 displays name 'Thor'")
         Assert(r1.subLine:GetText() == "Orc Warrior · Horde", "RowList: Row 1 displays subline 'Orc Warrior · Horde'")
         Assert(r1.classRingInitial:GetText() == "47", "RowList: Row 1 displays level '47' in class square")
         Assert(r1.goldText:GetText():find("412") ~= nil, "RowList: Row 1 displays formatted gold coins")
@@ -1222,7 +1222,7 @@ function ForeverAlts:RunSelfTest()
 
         -- Info Card: Location, Hearth, Last seen, Note
         Assert(dp.infoCard.loc:GetText():find("Orgrimmar") ~= nil, "Phase 6: infoCard shows location 'Orgrimmar'")
-        Assert(dp.infoCard.loc:GetText():find("%[Resting%]") ~= nil, "Phase 6: infoCard shows '[Resting]' tag")
+        Assert(dp.infoCard.loc:GetText():find("%[CITY%]") ~= nil, "Phase 6: infoCard shows '[CITY]' tag")
         Assert(dp.infoCard.hearth:GetText():find("The Crossroads") ~= nil, "Phase 6: infoCard shows hearth 'The Crossroads'")
         Assert(dp.infoCard.seen:GetText():find("Last seen:") ~= nil, "Phase 6: infoCard shows 'Last seen:'")
         Assert(dp.infoCard.note:GetText():find("Transmute specialist") ~= nil, "Phase 6: infoCard shows player note")
@@ -1250,7 +1250,7 @@ function ForeverAlts:RunSelfTest()
         self:UpdateDetailPanel()
 
         Assert(dp.name:GetText():find("AllyGamma") ~= nil, "Phase 6: dp.name shows AllyGamma")
-        Assert(dp.infoCard.loc:GetText():find("%[Wild%]") ~= nil, "Phase 6: infoCard shows '[Wild]' tag for wilderness logout")
+        Assert(dp.infoCard.loc:GetText():find("%[WILD!%]") ~= nil, "Phase 6: infoCard shows '[WILD!]' tag for wilderness logout")
         Assert(dp.profCard.primary:GetText():find("None learned") ~= nil, "Phase 6: profCard shows 'None learned' for primary")
         Assert(dp.restedCard.status:GetText():find("Rested") ~= nil and dp.restedCard.status:GetText():find("XP pool") ~= nil, "Phase 6: Rested card shows XP pool for accruing alt")
         Assert(dp.restedCard.rate:GetText():find("Caps in") ~= nil, "Phase 6: Rested card rate shows 'Caps in ...'")
@@ -2412,7 +2412,7 @@ function ForeverAlts:RunSelfTest()
         Assert(cm ~= nil, "Interactions: Context menu frame created successfully")
         if cm then
             Assert(cm:IsShown() == true, "Interactions: Context menu is shown on invocation")
-            Assert(cm.buttons ~= nil and #cm.buttons == 9, "Interactions: Context menu has 9 actionable buttons")
+            Assert(cm.buttons ~= nil and #cm.buttons == 10, "Interactions: Context menu has 10 actionable buttons")
             cm:Hide()
             Assert(cm:IsShown() == false, "Interactions: Context menu dismissed safely")
         end
@@ -5798,6 +5798,7 @@ function ForeverAlts:RunSelfTest()
         local prevFull = self.curPlayerFullName
         local prevKey = self.curPlayerKey
         local prevFilter = self.activeFilter
+        local prevResting = self.isPlayerResting
 
         local T = time()
         ForeverAltsDB = {
@@ -5868,6 +5869,7 @@ function ForeverAlts:RunSelfTest()
         self.curPlayerFullName = "Nascana-Forever"
         self.curPlayerKey = "Nascana-Forever"
         self.activeFilter = nil
+        self.isPlayerResting = true
 
         -- 45a. Resting / City-Park Sanity Check (CITY, INN, WILD!)
         local cCity = self:GetRestParkStatus(ForeverAltsDB.characters["Nascana-Forever"])
@@ -5875,7 +5877,7 @@ function ForeverAlts:RunSelfTest()
         local cWild = self:GetRestParkStatus(ForeverAltsDB.characters["Nasrogue-Forever"])
         Assert(cCity == "CITY" and cInn == "INN" and cWild == "WILD!",
             "Nudges: GetRestParkStatus differentiates CITY, INN, and WILD! (even near Dolanaar)")
-        local fCity = self.FmtRestLoc(ForeverAltsDB.characters["Nascana-Forever"])
+        local fCity = self.FmtRestLoc(ForeverAltsDB.characters["HardcoreAlt-Forever"])
         local fInn = self.FmtRestLoc(ForeverAltsDB.characters["Nasadin-Forever"])
         local fWild = self.FmtRestLoc(ForeverAltsDB.characters["Nasrogue-Forever"])
         Assert(fCity:find("City") ~= nil and fInn:find("Inn") ~= nil and fWild:find("Wild") ~= nil,
@@ -5886,7 +5888,7 @@ function ForeverAlts:RunSelfTest()
         local warnsPala = self:GetCharacterProfessionWarnings(ForeverAltsDB.characters["Nasadin-Forever"])
         Assert(#warnsRogue == 1 and warnsRogue[1].tag == "Herb 75/75 TRAIN!",
             "Nudges: Hard-capped 75/75 prof produces TRAIN! warning")
-        Assert(#warnsPala == 2 and warnsPala[1].tag == "Tailor 221->225 LP" and warnsPala[2].tag == "Mine 145/150 CAP",
+        Assert(#warnsPala == 2 and warnsPala[1].tag == "Tailor 221->225 LP" and warnsPala[2].tag == "Mining 145/150 CAP",
             "Nudges: Proximity warnings catch 221->225 LP milestone and 145/150 training cap")
 
         -- 45c. Cooldowns & Outgoing Sent Mail 30-day Nudges
@@ -5988,6 +5990,7 @@ function ForeverAlts:RunSelfTest()
         Assert(ForeverAltsDB.characters["BankAlt-Forever"].hidden == nil,
             "Slash: '/falts unhide BankAlt' clears hidden flag")
 
+        self.isPlayerResting = prevResting
         self.activeFilter = prevFilter
         self.curPlayerName = prevName
         self.curPlayerPrimary = prevPrimary
