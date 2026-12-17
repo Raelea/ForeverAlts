@@ -2522,9 +2522,12 @@ function ForeverAlts:CreateModernMainFrame()
 
         if def.badge or def.isMail or def.isBags then
             local badge = CreateFrame("Frame", nil, navBtn, BackdropTemplateMixin and "BackdropTemplate" or nil)
-            local badgeW = (def.badge and #def.badge > 2) and 34 or 22
+            local badgeW = math.max(24, (#(def.badge or "0") * 8) + 10)
             badge:SetSize(badgeW, 18)
             badge:SetPoint("RIGHT", navBtn, "RIGHT", -10, 0)
+            label:SetPoint("RIGHT", badge, "LEFT", -6, 0)
+            label:SetJustifyH("LEFT")
+            label:SetWordWrap(false)
             badge:SetBackdrop({
                 bgFile = "Interface\\Buttons\\WHITE8X8",
                 edgeFile = "Interface\\Buttons\\WHITE8X8",
@@ -2539,12 +2542,12 @@ function ForeverAlts:CreateModernMainFrame()
                     badge:SetBackdropColor(fillR, fillG, fillB, 0.25)
                     badge:SetBackdropBorderColor(fillR, fillG, fillB, 0.6)
                 else
-                    badge:SetBackdropColor(warnR, warnG, warnB, 0.9)
-                    badge:SetBackdropBorderColor(warnR, warnG, warnB, 1.0)
+                    badge:SetBackdropColor(warnR, warnG, warnB, 0.22)
+                    badge:SetBackdropBorderColor(warnR, warnG, warnB, 0.75)
                 end
             end
             local badgeText = badge:CreateFontString(nil, "OVERLAY")
-            self:SetWidgetFont(badgeText, 11, "OUTLINE")
+            self:SetWidgetFont(badgeText, 12, "OUTLINE", "mono")
             badgeText:SetPoint("CENTER", 0, 0)
             badgeText:SetText(def.badge or "0")
             if def.isBeta then
@@ -2552,7 +2555,7 @@ function ForeverAlts:CreateModernMainFrame()
             elseif def.isOverview or def.isMail then
                 badgeText:SetTextColor(fillR, fillG, fillB)
             else
-                badgeText:SetTextColor(0.1, 0.08, 0.02)
+                badgeText:SetTextColor(warnR, warnG, warnB)
             end
             badge.text = badgeText
             navBtn.badge = badge
@@ -5538,15 +5541,21 @@ function ForeverAlts:Render(force)
 
     if mainFrame.sidebarNavButtons then
         local badgeCounts = self:GetSidebarBadgeCounts()
+        local function SetBadgeCount(badgeFrame, val)
+            local txt = tostring(val)
+            badgeFrame.text:SetText(txt)
+            local textW = (badgeFrame.text.GetStringWidth and badgeFrame.text:GetStringWidth()) or 0
+            badgeFrame:SetWidth(math.max(24, (#txt * 8) + 10, math.ceil(textW) + 12))
+        end
         for _, navBtn in ipairs(mainFrame.sidebarNavButtons) do
             if navBtn.badge then
                 if navBtn.tabId == 1 then
-                    navBtn.badge.text:SetText(tostring(badgeCounts.overview or #chars))
+                    SetBadgeCount(navBtn.badge, badgeCounts.overview or #chars)
                     navBtn.badge:Show()
                 elseif navBtn.tabId == 3 then
                     local count = badgeCounts.rested or 0
                     if count > 0 then
-                        navBtn.badge.text:SetText(tostring(count))
+                        SetBadgeCount(navBtn.badge, count)
                         navBtn.badge:Show()
                     else
                         navBtn.badge:Hide()
@@ -5554,7 +5563,7 @@ function ForeverAlts:Render(force)
                 elseif navBtn.tabId == 6 then
                     local count = badgeCounts.cooldowns or 0
                     if count > 0 then
-                        navBtn.badge.text:SetText(tostring(count))
+                        SetBadgeCount(navBtn.badge, count)
                         navBtn.badge:Show()
                     else
                         navBtn.badge:Hide()
@@ -5562,7 +5571,7 @@ function ForeverAlts:Render(force)
                 elseif navBtn.tabId == 7 then
                     local count = badgeCounts.mail or 0
                     if count > 0 then
-                        navBtn.badge.text:SetText(tostring(count))
+                        SetBadgeCount(navBtn.badge, count)
                         navBtn.badge:Show()
                     else
                         navBtn.badge:Hide()
@@ -5570,7 +5579,7 @@ function ForeverAlts:Render(force)
                 elseif navBtn.tabId == 10 then
                     local count = badgeCounts.bags or 0
                     if count > 0 then
-                        navBtn.badge.text:SetText(tostring(count))
+                        SetBadgeCount(navBtn.badge, count)
                         navBtn.badge:Show()
                     else
                         navBtn.badge:Hide()

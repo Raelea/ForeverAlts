@@ -5,6 +5,11 @@ All notable changes to **ForeverAlts** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.2] - 2026-12-17
+
+### Fixed
+- **Sidebar Badge Contrast & Dynamic Width (`Bags & Bank` / `World & Locks`)**: Replaced the solid-amber/dark-text warning badge style (whose black `OUTLINE` smeared small counts into an unreadable dark blob) with a translucent amber pill, bright `warn` text, and `12px` monospace outlined font matching `Overview` and `Mail Routing`. Also added dynamic badge width sizing in `Render()` and right-edge label clamping so 2–3+ digit counts (e.g., total empty bag slots across alts) render crisply without clipping or overlapping the menu label.
+
 ## [1.5.1] - 2026-12-17
 
 ### Fixed
