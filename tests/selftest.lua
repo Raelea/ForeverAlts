@@ -5651,6 +5651,59 @@ function ForeverAlts:RunSelfTest()
         Assert(clothDest ~= nil and clothDest.destName == "HerbalistFA" and clothDest.reason == "First Aid",
             "FirstAidFallback: Linen Cloth (2589) still routes to First Aid alt")
 
+        -- Other raw bandage cloth tiers also route to First Aid alt
+        local woolDest = self:GetMaterialDestination(2592, nil, 7, 5, 1, "|cffffffff|Hitem:2592::::::::1:::::::|h[Wool Cloth]|h|r")
+        local silkDest = self:GetMaterialDestination(4306, nil, 7, 5, 1, "|cffffffff|Hitem:4306::::::::1:::::::|h[Silk Cloth]|h|r")
+        local mageweaveDest = self:GetMaterialDestination(4338, nil, 7, 5, 1, "|cffffffff|Hitem:4338::::::::1:::::::|h[Mageweave Cloth]|h|r")
+        local runeclothDest = self:GetMaterialDestination(14047, nil, 7, 5, 1, "|cffffffff|Hitem:14047::::::::1:::::::|h[Runecloth]|h|r")
+        Assert(woolDest ~= nil and woolDest.destName == "HerbalistFA"
+            and silkDest ~= nil and silkDest.destName == "HerbalistFA"
+            and mageweaveDest ~= nil and mageweaveDest.destName == "HerbalistFA"
+            and runeclothDest ~= nil and runeclothDest.destName == "HerbalistFA",
+            "FirstAidFallback: Raw Wool/Silk/Mageweave/Runecloth route to First Aid alt")
+
+        -- Bolts of cloth, Spider's Silk, Felcloth, and Mooncloth NEVER route to First Aid alt
+        local boltLinenDest = self:GetMaterialDestination(2996, nil, 7, 5, 1, "|cffffffff|Hitem:2996::::::::1:::::::|h[Bolt of Linen Cloth]|h|r")
+        local boltWoolDest = self:GetMaterialDestination(2997, nil, 7, 5, 1, "|cffffffff|Hitem:2997::::::::1:::::::|h[Bolt of Woolen Cloth]|h|r")
+        local boltSilkDest = self:GetMaterialDestination(4305, nil, 7, 5, 1, "|cffffffff|Hitem:4305::::::::1:::::::|h[Bolt of Silk Cloth]|h|r")
+        local boltMageDest = self:GetMaterialDestination(4339, nil, 7, 5, 1, "|cffffffff|Hitem:4339::::::::1:::::::|h[Bolt of Mageweave]|h|r")
+        local boltRuneDest = self:GetMaterialDestination(14048, nil, 7, 5, 1, "|cffffffff|Hitem:14048::::::::1:::::::|h[Bolt of Runecloth]|h|r")
+        Assert(boltLinenDest == nil and boltWoolDest == nil and boltSilkDest == nil and boltMageDest == nil and boltRuneDest == nil,
+            "FirstAidFallback: Bolts of Linen/Wool/Silk/Mageweave/Runecloth do not route to First Aid alt or Bank Mule")
+
+        local spiderDest = self:GetMaterialDestination(3182, nil, 7, 5, 1, "|cffffffff|Hitem:3182::::::::1:::::::|h[Spider's Silk]|h|r")
+        local felDest = self:GetMaterialDestination(14256, nil, 7, 5, 1, "|cffffffff|Hitem:14256::::::::1:::::::|h[Felcloth]|h|r")
+        local moonDest = self:GetMaterialDestination(14342, nil, 7, 5, 1, "|cffffffff|Hitem:14342::::::::1:::::::|h[Mooncloth]|h|r")
+        Assert(spiderDest == nil and felDest == nil and moonDest == nil,
+            "FirstAidFallback: Spider's Silk, Felcloth, and Mooncloth do not route to First Aid alt")
+
+        -- Even with a BankAlt present, a logged-in Tailor keeps crafted Bolts & Tailoring drops in bags
+        ForeverAltsDB.characters["BankAlt-TestRealm"] = {
+            name = "BankAlt", fullName = "BankAlt-TestRealm", realm = "TestRealm",
+            classFile = "ROGUE", faction = "Alliance", level = 1, tier = "BANK",
+            mailStreams = { bank_overflow = true },
+        }
+        ForeverAltsDB.characters["SenderAlt-TestRealm"].professions = {
+            primary = { { name = "Tailoring", rank = 150 } },
+        }
+        local boltBankKeep = self:GetMaterialDestination(2996, nil, 7, 5, 1, "|cffffffff|Hitem:2996::::::::1:::::::|h[Bolt of Linen Cloth]|h|r")
+        local moonTailorKeep = self:GetMaterialDestination(14342, nil, 7, 5, 1, "|cffffffff|Hitem:14342::::::::1:::::::|h[Mooncloth]|h|r")
+        Assert(boltBankKeep == nil and moonTailorKeep == nil,
+            "FirstAidFallback: Logged-in Tailor keeps Bolt of Linen Cloth and Mooncloth in bags even when BankAlt and FA alt exist")
+
+        -- Separate Tailor alt still receives Bolts and Spider's Silk cleanly
+        ForeverAltsDB.characters["SenderAlt-TestRealm"].professions = nil
+        ForeverAltsDB.characters["TailorAlt-TestRealm"] = {
+            name = "TailorAlt", fullName = "TailorAlt-TestRealm", realm = "TestRealm",
+            classFile = "MAGE", faction = "Alliance", level = 20,
+            professions = { primary = { { name = "Tailoring", rank = 150 } } },
+        }
+        local boltToTailor = self:GetMaterialDestination(2996, nil, 7, 5, 1, "|cffffffff|Hitem:2996::::::::1:::::::|h[Bolt of Linen Cloth]|h|r")
+        local spiderToTailor = self:GetMaterialDestination(3182, nil, 7, 5, 1, "|cffffffff|Hitem:3182::::::::1:::::::|h[Spider's Silk]|h|r")
+        Assert(boltToTailor ~= nil and boltToTailor.destName == "TailorAlt" and boltToTailor.reason == "Tailoring"
+            and spiderToTailor ~= nil and spiderToTailor.destName == "TailorAlt" and spiderToTailor.reason == "Tailoring",
+            "FirstAidFallback: Separate Tailor alt still receives Bolt of Linen Cloth and Spider's Silk")
+
         ForeverAltsDB = prevDB
     end
 

@@ -7520,6 +7520,43 @@ function ForeverAlts:ToggleAutoMailConsumables(enable)
     return ForeverAltsDB.settings.autoMailConsumables
 end
 
+local FIRST_AID_CLOTH_IDS = {
+    [2589]  = true, -- Linen Cloth
+    [2592]  = true, -- Wool Cloth
+    [4306]  = true, -- Silk Cloth
+    [4338]  = true, -- Mageweave Cloth
+    [14047] = true, -- Runecloth
+    [21877] = true, -- Netherweave Cloth
+    [33470] = true, -- Frostweave Cloth
+    [53010] = true, -- Embersilk Cloth
+    [72988] = true, -- Windwool Cloth
+}
+
+local FIRST_AID_CLOTH_NAMES = {
+    ["linen cloth"] = true,
+    ["wool cloth"] = true,
+    ["silk cloth"] = true,
+    ["mageweave cloth"] = true,
+    ["runecloth"] = true,
+    ["netherweave cloth"] = true,
+    ["frostweave cloth"] = true,
+    ["embersilk cloth"] = true,
+    ["windwool cloth"] = true,
+}
+
+local TAILORING_BOLT_IDS = {
+    [2996]  = true, -- Bolt of Linen Cloth
+    [2997]  = true, -- Bolt of Woolen Cloth
+    [4305]  = true, -- Bolt of Silk Cloth
+    [4339]  = true, -- Bolt of Mageweave
+    [14048] = true, -- Bolt of Runecloth
+    [21840] = true, -- Bolt of Netherweave
+    [21842] = true, -- Bolt of Imbued Netherweave
+    [21844] = true, -- Bolt of Soulcloth
+    [41510] = true, -- Bolt of Frostweave
+    [41511] = true, -- Bolt of Imbued Frostweave
+}
+
 function ForeverAlts:GetMaterialDestination(itemIdentifier, itemEquipLoc, itemClassID, itemSubClassID, itemQuality, itemLink, bagID, slot)
     local itemID = tonumber(itemIdentifier)
     local itemName = nil
@@ -7689,21 +7726,36 @@ function ForeverAlts:GetMaterialDestination(itemIdentifier, itemEquipLoc, itemCl
                 or lowerName:find("thread", 1, true) ~= nil
                 or lowerName:find(" dye", 1, true) ~= nil
                 or lowerName == "bleach"
+            local isTailoringBolt = (itemID and TAILORING_BOLT_IDS[itemID] == true)
+                or (lowerName:find("bolt of ", 1, true) ~= nil)
+            local isFirstAidCloth = (not isTailoringSupply and not isTailoringBolt)
+                and ((itemID and FIRST_AID_CLOTH_IDS[itemID] == true) or (lowerName ~= "" and FIRST_AID_CLOTH_NAMES[lowerName] == true))
 
-            category = isTailoringSupply and "Tailoring Supply" or "Cloth"
+            category = (isTailoringSupply or isTailoringBolt) and "Tailoring Supply" or "Cloth"
             destChar = self:FindExplicitStreamRecipient("cloth")
                 or self:FindBestCrafterForTrade("Tailoring", "Tailor", "cloth")
             if destChar then
                 targetReason = "Tailoring"
-            elseif not isTailoringSupply then
-                -- Check if an alt has First Aid explicitly enabled to receive cloth (never vendor threads/dyes)
+            elseif isFirstAidCloth then
+                -- First Aid strictly receives raw bandage cloth (never bolts, spider silks, felcloth/mooncloth, threads, or dyes)
                 destChar = self:FindBestCrafterForTrade("First Aid", "First Aid")
                 if destChar then
                     targetReason = "First Aid"
                 end
-            else
-                -- Keep vendor threads/dyes in bags when no Tailor recipient exists
+            elseif isTailoringSupply or isTailoringBolt then
+                -- Keep vendor threads/dyes/bleach and crafted bolts in bags when no other Tailor recipient exists
                 return nil
+            else
+                -- Tailoring-only drops (Spider's Silk, Felcloth, Mooncloth, etc.): keep in bags if current player is a Tailor
+                local curChar = self:GetCurrentPlayer()
+                if curChar and curChar.professions and type(curChar.professions.primary) == "table" then
+                    for _, p in ipairs(curChar.professions.primary) do
+                        local pName = type(p) == "table" and p.name or p
+                        if self:ProfessionsMatch(pName, "Tailoring") then
+                            return nil
+                        end
+                    end
+                end
             end
         elseif subclassID == 9 then
             category = "Herb"
