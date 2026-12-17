@@ -486,6 +486,7 @@ MoneyInputFrame_SetCopper = MoneyInputFrame_SetCopper or function(frame, copper)
 end
 GetMoney = GetMoney or function() return 50000 end
 ClickSendMailItemButton = ClickSendMailItemButton or function(index, clear) end
+ClearSendMail = ClearSendMail or function() end
 GetSendMailItem = GetSendMailItem or function(index) return nil end
 GetSendMailItemLink = GetSendMailItemLink or function(index) return nil end
 SendMail = SendMail or function(recipient, subject, body) end

@@ -6449,6 +6449,204 @@ function ForeverAlts:RunSelfTest()
         self.GetNumContainerSlots = prevGetNumSlots
         self.GetContainerItemData = prevGetItemData
         self.activeBagMailDraft = nil
+        self.activeMailAutoFillRecipient = nil
+        self.curPlayerPrimary = prevPrimary
+        self.curPlayerName = prevName
+        self.curPlayerFullName = prevFull
+        self.curPlayerKey = prevKey
+        ForeverAltsDB = prevDB; ForeverAltsDB = ForeverAltsDB
+    end
+
+    do -- 46i. Repeated Auto-Fill click cycles between recipients & protects manual mail
+        local prevDB = ForeverAltsDB
+        local prevPrimary = self.curPlayerPrimary
+        local prevName = self.curPlayerName
+        local prevFull = self.curPlayerFullName
+        local prevKey = self.curPlayerKey
+        local prevGetItemInfo = self.GetItemInfo
+        local prevGetItemInstant = self.GetItemInfoInstant
+        local prevGetNumSlots = self.GetNumContainerSlots
+        local prevGetItemData = self.GetContainerItemData
+        local prevUnitFaction = UnitFactionGroup
+        local prevGetSendMail = GetSendMailItem
+        local prevClickSendMail = ClickSendMailItemButton
+        local prevClearSendMail = ClearSendMail
+        local prevPickup = PickupContainerItem
+        local prevCPickup = C_Container and C_Container.PickupContainerItem
+        local prevGetCInfo = C_Container and C_Container.GetContainerItemInfo
+        local prevCursorHas = CursorHasItem
+
+        local cycleItems = {
+            [2589] = { "Linen Cloth", "|cffffffff|Hitem:2589::::::::60:::::|h[Linen Cloth]|h|r", 1, 1, 0, "Trade Goods", "Cloth", 20, "", "", 50, 7, 5, 0 },
+            [3356] = { "Kingsblood", "|cff1eff00|Hitem:3356::::::::60:::::|h[Kingsblood]|h|r", 2, 20, 0, "Trade Goods", "Herb", 20, "", "", 70, 7, 9, 0 },
+        }
+        local cycleDB = {
+            settings = { mailFullStacksOnly = true, mailProfitGuard = true, ignoredMailItems = {} },
+            characters = {
+                ["Naslumen Sanct-Forever"] = {
+                    name = "Naslumen", fullName = "Naslumen Sanct-Forever",
+                    faction = "Alliance", classFile = "PRIEST", level = 3, realm = "Forever",
+                    professions = { primary = {} },
+                },
+                ["Nascana Stamen-Forever"] = {
+                    name = "Nascana", fullName = "Nascana Stamen-Forever",
+                    faction = "Alliance", classFile = "MAGE", level = 4, realm = "Forever",
+                    professions = { primary = { { name = "Tailoring", rank = 50 } } },
+                },
+                ["Nashew Ferrum-Forever"] = {
+                    name = "Nashew", fullName = "Nashew Ferrum-Forever",
+                    faction = "Alliance", classFile = "PALADIN", level = 12, realm = "Forever",
+                    professions = { primary = { { name = "Herbalism", rank = 75 }, { name = "Alchemy", rank = 50 } } },
+                },
+            },
+        }
+        ForeverAltsDB = cycleDB; ForeverAltsDB = cycleDB
+        self.curPlayerPrimary = "Naslumen"
+        self.curPlayerName = "Naslumen"
+        self.curPlayerFullName = "Naslumen Sanct-Forever"
+        self.curPlayerKey = "Naslumen Sanct-Forever"
+        UnitFactionGroup = function() return "Alliance", "Alliance" end
+
+        local bagSlots = {
+            [0] = {
+                { id = 2589, count = 3 }, -- 3 Linen Cloth -> Nascana
+                { id = 3356, count = 2 }, -- 2 Kingsblood -> Nashew
+            },
+        }
+        self.GetItemInfo = function(selfOrID, id)
+            local target = tonumber((type(selfOrID) == "table" and id) or selfOrID)
+            local row = target and cycleItems[target]
+            if row then return unpack(row) end
+            return nil
+        end
+        self.GetItemInfoInstant = function(selfOrID, id)
+            local target = tonumber((type(selfOrID) == "table" and id) or selfOrID)
+            local row = target and cycleItems[target]
+            if row then return target, row[6], row[7], row[9], 0, row[12], row[13] end
+            return nil
+        end
+        self.GetNumContainerSlots = function(_, b) return bagSlots[b] and #bagSlots[b] or 0 end
+        self.GetContainerItemData = function(_, b, s)
+            local it = bagSlots[b] and bagSlots[b][s]
+            if it then return it.id, it.count, cycleItems[it.id][2] end
+            return nil
+        end
+
+        SendMailFrame:Show()
+        self.activeMailAutoFillRecipient = nil
+        self.activeBagMailDraft = nil
+        self.pendingSendBagDraft = nil
+
+        -- Simulated click cycling: Nascana -> Nashew -> Nascana
+        local okC1, whoC1 = self:FillSendMailNextBatch(nil, true, false, true)
+        Assert(okC1 == true and whoC1 == "Nascana"
+            and SendMailNameEditBox:GetText() == "Nascana"
+            and self.activeMailAutoFillRecipient == "Nascana",
+            "AutoFillCycle: Click 1 fills first recipient (Nascana)")
+        local okC2, whoC2 = self:FillSendMailNextBatch(nil, true, false, true)
+        Assert(okC2 == true and whoC2 == "Nashew"
+            and SendMailNameEditBox:GetText() == "Nashew"
+            and self.activeMailAutoFillRecipient == "Nashew",
+            "AutoFillCycle: Click 2 cycles to second recipient (Nashew)")
+        local okC3, whoC3 = self:FillSendMailNextBatch(nil, true, false, true)
+        Assert(okC3 == true and whoC3 == "Nascana"
+            and SendMailNameEditBox:GetText() == "Nascana",
+            "AutoFillCycle: Click 3 wraps back to first recipient (Nascana)")
+
+        -- Live attachment clear & cycle + manual-recipient protection
+        local sendSlots = {}
+        local lockedSlots = {}
+        local cursorSlot = nil
+        self.activeMailAutoFillRecipient = nil
+        if SendMailNameEditBox and SendMailNameEditBox.SetText then
+            SendMailNameEditBox:SetText("")
+        end
+        GetSendMailItem = function(idx)
+            local s = sendSlots[idx]
+            if s then return s.name, s.id end
+            return nil
+        end
+        CursorHasItem = function() return cursorSlot ~= nil end
+        local function MockPickup(b, s)
+            local it = bagSlots[b] and bagSlots[b][s]
+            if it then
+                cursorSlot = { bag = b, slot = s, id = it.id, name = cycleItems[it.id][1] }
+            end
+        end
+        PickupContainerItem = MockPickup
+        if C_Container then
+            C_Container.PickupContainerItem = MockPickup
+            C_Container.GetContainerItemInfo = function(b, s)
+                if lockedSlots[b .. ":" .. s] then return { isLocked = true } end
+                return nil
+            end
+        end
+        ClickSendMailItemButton = function(idx, isClear)
+            if isClear or not cursorSlot then
+                local existing = sendSlots[idx]
+                if existing then
+                    lockedSlots[existing.bag .. ":" .. existing.slot] = nil
+                    sendSlots[idx] = nil
+                end
+            else
+                sendSlots[idx] = cursorSlot
+                lockedSlots[cursorSlot.bag .. ":" .. cursorSlot.slot] = true
+                cursorSlot = nil
+            end
+        end
+        ClearSendMail = function()
+            for i = 1, 12 do
+                local existing = sendSlots[i]
+                if existing then
+                    lockedSlots[existing.bag .. ":" .. existing.slot] = nil
+                    sendSlots[i] = nil
+                end
+            end
+        end
+
+        local okL1, whoL1 = self:FillSendMailNextBatch(nil, false, false, true)
+        Assert(okL1 == true and whoL1 == "Nascana"
+            and sendSlots[1] ~= nil and sendSlots[1].id == 2589 and sendSlots[2] == nil,
+            "AutoFillCycle: Live Click 1 attaches Linen Cloth for Nascana")
+        local okL2, whoL2 = self:FillSendMailNextBatch(nil, false, false, true)
+        Assert(okL2 == true and whoL2 == "Nashew"
+            and sendSlots[1] ~= nil and sendSlots[1].id == 3356 and sendSlots[2] == nil
+            and lockedSlots["0:1"] == nil,
+            "AutoFillCycle: Live Click 2 clears Cloth back to bags and attaches Kingsblood for Nashew without mixing items")
+
+        -- Non-cycle automatic fill call still refuses when Send Mail has attachments
+        local okAutoNoCycle, reasonNoCycle = self:FillSendMailNextBatch(nil, false, false, false)
+        Assert(okAutoNoCycle == false and reasonNoCycle == "Mail already populated"
+            and sendSlots[1] ~= nil and sendSlots[1].id == 3356,
+            "AutoFillCycle: Automatic post-send call (allowCycle=false) still refuses to overwrite loaded mail")
+
+        -- Manual recipient protection: user changes To: to another player -> clicking Auto-Fill refuses to clear
+        SendMailNameEditBox:SetText("ManualFriend")
+        local okManual, reasonManual = self:FillSendMailNextBatch(nil, false, false, true)
+        Assert(okManual == false and reasonManual == "Mail already populated"
+            and sendSlots[1] ~= nil and sendSlots[1].id == 3356
+            and SendMailNameEditBox:GetText() == "ManualFriend",
+            "AutoFillCycle: Refuses to clear attachments when user manually edited recipient")
+
+        if SendMailNameEditBox and SendMailNameEditBox.SetText then SendMailNameEditBox:SetText("") end
+        if SendMailSubjectEditBox and SendMailSubjectEditBox.SetText then SendMailSubjectEditBox:SetText("") end
+        GetSendMailItem = prevGetSendMail
+        ClickSendMailItemButton = prevClickSendMail
+        ClearSendMail = prevClearSendMail
+        PickupContainerItem = prevPickup
+        if C_Container then
+            C_Container.PickupContainerItem = prevCPickup
+            C_Container.GetContainerItemInfo = prevGetCInfo
+        end
+        CursorHasItem = prevCursorHas
+        self.activeMailAutoFillRecipient = nil
+        self.activeBagMailDraft = nil
+        self.pendingSendBagDraft = nil
+        UnitFactionGroup = prevUnitFaction
+        self.GetItemInfo = prevGetItemInfo
+        self.GetItemInfoInstant = prevGetItemInstant
+        self.GetNumContainerSlots = prevGetNumSlots
+        self.GetContainerItemData = prevGetItemData
         self.curPlayerPrimary = prevPrimary
         self.curPlayerName = prevName
         self.curPlayerFullName = prevFull

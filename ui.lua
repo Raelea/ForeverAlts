@@ -10051,7 +10051,7 @@ function ForeverAlts:InitMailAutoFillButton()
             GameTooltip:SetOwner(s, "ANCHOR_TOPRIGHT")
             GameTooltip:ClearLines()
             GameTooltip:AddLine("|cfff2c94cForeverAlts: Mail Auto-Fill|r")
-            GameTooltip:AddLine("|cff55e39aLeft-Click|r: Fill next alt recipient & attach items", 0.9, 0.9, 0.9)
+            GameTooltip:AddLine("|cff55e39aLeft-Click|r: Fill & attach items (click again to cycle alts)", 0.9, 0.9, 0.9)
             GameTooltip:AddLine("|cff55e39aShift+Left-Click|r: Flush profitable partial stacks now", 0.9, 0.9, 0.9)
             local autoSend = ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.autoFillMailOnSend
             GameTooltip:AddLine(string.format("|cff57d6e8Right-Click|r: Auto-load next on Send (|cffffd700%s|r)", autoSend and "ENABLED" or "DISABLED"), 0.9, 0.9, 0.9)
@@ -10096,7 +10096,7 @@ function ForeverAlts:InitMailAutoFillButton()
             end
         else
             local flushPartials = (IsShiftKeyDown and IsShiftKeyDown()) and true or false
-            ForeverAlts:FillSendMailNextBatch(nil, false, flushPartials)
+            ForeverAlts:FillSendMailNextBatch(nil, false, flushPartials, true)
         end
     end)
 

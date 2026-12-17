@@ -204,6 +204,7 @@ globals = {
     "SendMailMoneyCopper",
     "MoneyInputFrame_SetCopper",
     "ClickSendMailItemButton",
+    "ClearSendMail",
     "GetSendMailItem",
     "GetSendMailItemLink",
     "ATTACHMENTS_MAX_SEND",

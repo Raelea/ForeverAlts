@@ -6862,7 +6862,7 @@ local function BuildSingleVirtualBagState(self, char, bagMeta)
     return state
 end
 
-function ForeverAlts:CreateVirtualBagStates()
+function ForeverAlts:CreateVirtualBagStates(opts)
     local states = {}
     if not ForeverAltsDB or not ForeverAltsDB.characters then
         return states
@@ -6878,7 +6878,7 @@ function ForeverAlts:CreateVirtualBagStates()
         end
     end
     local draft = self.activeBagMailDraft
-    if draft and type(draft.bags) == "table" and self.HasAnySendMailAttachment and self:HasAnySendMailAttachment() then
+    if not (opts and opts.ignoreStagedDraft) and draft and type(draft.bags) == "table" and self.HasAnySendMailAttachment and self:HasAnySendMailAttachment() then
         local st = draft.destKey and states[draft.destKey] or nil
         if not st and draft.destName then
             local dBase = tostring(draft.destName):gsub("^%s+", ""):gsub("%s+$", ""):lower():match("^([^%-]+)")
@@ -7126,6 +7126,24 @@ function ForeverAlts:HasAnySendMailAttachment()
         end
     end
     return false
+end
+
+function ForeverAlts:ClearSendMailAttachments()
+    if not GetSendMailItem then return true end
+    local maxAttach = ATTACHMENTS_MAX_SEND or 12
+    if ClearCursor then pcall(ClearCursor) end
+    for i = 1, maxAttach do
+        if GetSendMailItem(i) ~= nil and ClickSendMailItemButton then
+            pcall(ClickSendMailItemButton, i, true)
+            if CursorHasItem and CursorHasItem() and ClearCursor then
+                pcall(ClearCursor)
+            end
+        end
+    end
+    if self:HasAnySendMailAttachment() and ClearSendMail then
+        pcall(ClearSendMail)
+    end
+    return not self:HasAnySendMailAttachment()
 end
 
 function ForeverAlts:CaptureOutgoingBagMailDraft(recipient)
@@ -7960,7 +7978,7 @@ function ForeverAlts:GetMailReadySummary(opts)
         if not GetContainerNumSlots or not GetContainerItemInfo then return summary end
     end
 
-    local virtualBagStates = self:CreateVirtualBagStates()
+    local virtualBagStates = self:CreateVirtualBagStates(options)
     local pendingBagEntries = {}
 
     local function RecordRoutedItem(dest, itemID, count, itemLink, bagID, slot)
@@ -8015,12 +8033,14 @@ function ForeverAlts:GetMailReadySummary(opts)
         local numSlots = self:GetNumContainerSlots(bagID)
         for slot = 1, numSlots do
             local isLocked = false
-            if C_Container and C_Container.GetContainerItemInfo then
-                local cInfo = C_Container.GetContainerItemInfo(bagID, slot)
-                isLocked = cInfo and (cInfo.isLocked == true) or false
-            elseif GetContainerItemInfo then
-                local raw = { GetContainerItemInfo(bagID, slot) }
-                isLocked = (raw[3] == true)
+            if not options.includeLocked then
+                if C_Container and C_Container.GetContainerItemInfo then
+                    local cInfo = C_Container.GetContainerItemInfo(bagID, slot)
+                    isLocked = cInfo and (cInfo.isLocked == true) or false
+                elseif GetContainerItemInfo then
+                    local raw = { GetContainerItemInfo(bagID, slot) }
+                    isLocked = (raw[3] == true)
+                end
             end
             if not isLocked then
                 local itemID, count, itemLink = self:GetContainerItemData(bagID, slot)
@@ -8104,7 +8124,7 @@ function ForeverAlts:PrintMailRouting()
     return fb, true
 end
 
-function ForeverAlts:FillSendMailNextBatch(targetRecipient, isSimulated, flushPartials)
+function ForeverAlts:FillSendMailNextBatch(targetRecipient, isSimulated, flushPartials, allowCycle)
     if InCombatLockdown and InCombatLockdown() then
         self:Print("|cffff4444Cannot auto-fill mail while in combat.|r")
         return false, "In combat"
@@ -8136,13 +8156,27 @@ function ForeverAlts:FillSendMailNextBatch(targetRecipient, isSimulated, flushPa
         return false, "SendMailFrame not visible"
     end
 
-    if not isSimulated and self:HasAnySendMailAttachment() then
-        local curTo = (SendMailNameEditBox and SendMailNameEditBox.GetText and SendMailNameEditBox:GetText()) or ""
+    local function NormMailName(s)
+        return tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
+    end
+
+    local hasAttach = self:HasAnySendMailAttachment()
+    local curTo = (SendMailNameEditBox and SendMailNameEditBox.GetText and SendMailNameEditBox:GetText()) or ""
+    local matchesAutoFill = (self.activeMailAutoFillRecipient ~= nil and curTo ~= ""
+        and NormMailName(curTo) == NormMailName(self.activeMailAutoFillRecipient))
+    local wantsCycle = (allowCycle == true) and (not targetRecipient or targetRecipient == "")
+        and matchesAutoFill and (hasAttach or isSimulated == true)
+
+    if not isSimulated and hasAttach and not wantsCycle then
         self:Print(string.format("|cffffb547[Mail Router]|r Mail already has attachments loaded%s. Click |cff00ff66Send Mail|r first.", curTo ~= "" and (" for " .. curTo) or ""))
         return false, "Mail already populated"
     end
 
-    local summary = self:GetMailReadySummary({ flushPartials = (flushPartials == true) })
+    local summary = self:GetMailReadySummary({
+        flushPartials = (flushPartials == true),
+        includeLocked = wantsCycle,
+        ignoreStagedDraft = wantsCycle,
+    })
     if not summary or summary.totalPackages == 0 or not next(summary.byRecipient) then
         local held = summary and summary.heldPartialStacks or 0
         local skipped = summary and summary.skippedUnprofitable or 0
@@ -8163,8 +8197,10 @@ function ForeverAlts:FillSendMailNextBatch(targetRecipient, isSimulated, flushPa
         return false, "No mail-ready items"
     end
 
-    -- Determine recipient group
+    -- Determine recipient group (with cycling when repeatedly clicking Auto-Fill)
     local chosenGroup
+    local totalSorted = 0
+    local chosenIdx = 1
     if targetRecipient and summary.byRecipient[targetRecipient] then
         if not self:IsCurrentPlayer(targetRecipient) then
             chosenGroup = summary.byRecipient[targetRecipient]
@@ -8177,7 +8213,45 @@ function ForeverAlts:FillSendMailNextBatch(targetRecipient, isSimulated, flushPa
             end
         end
         table.sort(sortedRecipients, function(a, b) return a.destName < b.destName end)
-        chosenGroup = sortedRecipients[1]
+        totalSorted = #sortedRecipients
+        if wantsCycle then
+            if totalSorted <= 1 then
+                local onlyGroup = sortedRecipients[1]
+                if onlyGroup and NormMailName(onlyGroup.destName) == NormMailName(curTo) then
+                    local held = summary.heldPartialStacks or 0
+                    if held > 0 and not flushPartials then
+                        self:Print(string.format("|cff57d6e8[Mail Router]|r Only %s has mail ready (%d partial stacks held — Shift-Click Auto-Fill to include partials).",
+                            onlyGroup.destName, held))
+                    else
+                        self:Print(string.format("|cff57d6e8[Mail Router]|r Only %s has mail-ready items in your bags.", onlyGroup.destName))
+                    end
+                    return false, "Only one recipient ready"
+                end
+            end
+            local curNorm = NormMailName(curTo)
+            local curIdx = nil
+            for i, grp in ipairs(sortedRecipients) do
+                if NormMailName(grp.destName) == curNorm then
+                    curIdx = i
+                    break
+                end
+            end
+            if curIdx then
+                chosenIdx = (curIdx % totalSorted) + 1
+            else
+                chosenIdx = 1
+                for i, grp in ipairs(sortedRecipients) do
+                    if grp.destName > curTo then
+                        chosenIdx = i
+                        break
+                    end
+                end
+            end
+            chosenGroup = sortedRecipients[chosenIdx]
+        else
+            chosenGroup = sortedRecipients[1]
+            chosenIdx = 1
+        end
     end
 
     if not chosenGroup or not chosenGroup.items or #chosenGroup.items == 0 then
@@ -8191,9 +8265,21 @@ function ForeverAlts:FillSendMailNextBatch(targetRecipient, isSimulated, flushPa
         return false, "Cannot mail to self"
     end
 
+    local didClearExisting = false
+    if wantsCycle and not isSimulated and hasAttach then
+        local cleared = self:ClearSendMailAttachments()
+        if not cleared then
+            self:Print("|cffffb547[Mail Router]|r Could not clear current attachments to cycle. Clear or send manually.")
+            return false, "Could not clear attachments"
+        end
+        didClearExisting = true
+        self.activeBagMailDraft = nil
+        self.pendingSendBagDraft = nil
+    end
+
     -- Clear any active petty-cash top-up draft when loading item mail
     self.activeTopUpDraft = nil
-    local prevBagDraft = self.activeBagMailDraft
+    local prevBagDraft = didClearExisting and nil or self.activeBagMailDraft
     if not isSimulated and MoneyInputFrame_SetCopper and SendMailMoney then
         pcall(MoneyInputFrame_SetCopper, SendMailMoney, 0)
     end
@@ -8303,6 +8389,7 @@ function ForeverAlts:FillSendMailNextBatch(targetRecipient, isSimulated, flushPa
 
     if attachedCount > 0 then
         self.pendingSendBagDraft = nil
+        self.activeMailAutoFillRecipient = chosenGroup.destName
         if #attachedBagItems > 0 then
             self.activeBagMailDraft = {
                 destKey = chosenGroup.destKey,
@@ -8314,13 +8401,21 @@ function ForeverAlts:FillSendMailNextBatch(targetRecipient, isSimulated, flushPa
         end
         local coloredName = self:ColorizePlayerName(chosenGroup.destName, chosenGroup.classFile)
         local postageStr = self:FormatMoney(attachedCount * (self.MAIL_POSTAGE_COPPER or 30), true)
-        self:Print(string.format("|cff57d6e8[Mail Router]|r Loaded package for %s (%d items, postage: %s). Review and click |cff00ff66Send Mail|r.",
-            coloredName, attachedCount, postageStr))
+        if totalSorted > 1 then
+            self:Print(string.format("|cff57d6e8[Mail Router]|r Loaded package for %s (%d items, postage: %s) [%d/%d]. Click Auto-Fill again to cycle or |cff00ff66Send Mail|r to send.",
+                coloredName, attachedCount, postageStr, chosenIdx, totalSorted))
+        else
+            self:Print(string.format("|cff57d6e8[Mail Router]|r Loaded package for %s (%d items, postage: %s). Review and click |cff00ff66Send Mail|r.",
+                coloredName, attachedCount, postageStr))
+        end
         if PlaySound and SOUNDKIT and SOUNDKIT.IG_BACKPACK_OPEN then
             pcall(PlaySound, SOUNDKIT.IG_BACKPACK_OPEN)
         end
     else
         self.activeBagMailDraft = prevBagDraft
+        if didClearExisting then
+            self.activeMailAutoFillRecipient = nil
+        end
         self:Print(string.format("Could not attach items for %s (items may be locked).", chosenGroup.destName))
     end
 
@@ -8486,6 +8581,7 @@ function ForeverAlts:FillSendMailGoldTopUp(targetAltKey, isSimulated)
         return false, "Cannot mail to self"
     end
 
+    self.activeMailAutoFillRecipient = nil
     self.activeTopUpDraft = {
         key = chosen.key,
         name = chosen.name,

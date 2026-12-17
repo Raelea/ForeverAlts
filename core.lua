@@ -543,6 +543,7 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
             or ForeverAlts.lastMailSendTarget
             or (SendMailNameEditBox and SendMailNameEditBox.GetText and SendMailNameEditBox:GetText())
         ForeverAlts.lastMailSendTarget = nil
+        ForeverAlts.activeMailAutoFillRecipient = nil
         local wasTopUp = ForeverAlts.ConfirmSentGoldTopUp and ForeverAlts:ConfirmSentGoldTopUp()
         if not wasTopUp and ForeverAlts.ConfirmSentBagMail then
             ForeverAlts:ConfirmSentBagMail(sentTarget)
@@ -610,6 +611,7 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
         ForeverAlts.activeTopUpDraft = nil
         ForeverAlts.activeBagMailDraft = nil
         ForeverAlts.pendingSendBagDraft = nil
+        ForeverAlts.activeMailAutoFillRecipient = nil
         mailAutoFillTimerPending = false
 
     elseif event == "HEARTHSTONE_BOUND" then
@@ -706,7 +708,7 @@ local function SlashHandler(msg)
         end
 
     elseif cmd == "fillmail" or cmd == "autofillmail" or cmd == "mailfill" then
-        ForeverAlts:FillSendMailNextBatch()
+        ForeverAlts:FillSendMailNextBatch(nil, false, false, true)
 
     elseif cmd == "mailbtn" or cmd == "mailbutton" then
         local newState = ForeverAlts:ToggleMailAutoFillButton()
@@ -1537,7 +1539,7 @@ end
 
 SLASH_CLIALTS_FILLMAIL1 = "/fillmail"
 SlashCmdList["CLIALTS_FILLMAIL"] = function()
-    ForeverAlts:FillSendMailNextBatch()
+    ForeverAlts:FillSendMailNextBatch(nil, false, false, true)
 end
 
 SLASH_CLIALTS_MAILIGNORE1 = "/mailignore"
