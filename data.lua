@@ -32,21 +32,29 @@ end
 -- ----------------------------------------------------------------------------
 local addonVersion = (C_AddOns and C_AddOns.GetAddOnMetadata and (C_AddOns.GetAddOnMetadata("ForeverAlts", "Version") or C_AddOns.GetAddOnMetadata("clialts", "Version") or C_AddOns.GetAddOnMetadata(addonName or "ForeverAlts", "Version")))
     or (GetAddOnMetadata and (GetAddOnMetadata("ForeverAlts", "Version") or GetAddOnMetadata("clialts", "Version") or GetAddOnMetadata(addonName or "ForeverAlts", "Version")))
-    or "1.7.2"
+    or "1.7.3"
 ForeverAlts.VERSION = addonVersion
 ForeverAlts = CLIAlts
 
 function ForeverAlts:PrintVersion()
-    local ver = tostring(self.VERSION or "1.7.2")
+    local ver = tostring(self.VERSION or "1.7.3")
     self:Print(string.format("ForeverAlts Version: |cff00ff66v%s|r (CurseForge Project #1747176)", ver))
     return ver
 end
 ForeverAlts.WHATS_NEW_MAX_VERSIONS = 4
 ForeverAlts.WHATS_NEW = {
-    version = "1.7.2",
-    title = "What's New in ForeverAlts v1.7.2",
+    version = "1.7.3",
+    title = "What's New in ForeverAlts v1.7.3",
     maxVersions = 4,
     versions = {
+        {
+            version = "1.7.3",
+            date = "2026-12-17",
+            highlights = {
+                "First Aid Strictly Raw Bandage Cloth: Only raw bandage cloth (Linen/Wool/Silk/Mageweave/Runecloth, etc.) and First Aid manuals route to FA: ON alts — Bolts of Cloth (Bolt of Linen Cloth, etc.), Spider's Silk, Felcloth, Mooncloth, and vendor threads/dyes/bleach never fall back to First Aid and stay in your Tailor's bags when no other Tailor exists.",
+                "Shift+Left-Click Partial Stack Append: Holding Shift and clicking [ AUTO-FILL ] while a recipient is already loaded now appends newly unlocked partial gathering stacks into the remaining Send Mail slots instead of stopping with 'Only <Alt> has mail-ready items'.",
+            },
+        },
         {
             version = "1.7.2",
             date = "2026-12-17",
@@ -182,7 +190,7 @@ function ForeverAlts:GetWhatsNewVersions(maxVersions)
 
     if type(info.highlights) == "table" and #info.highlights > 0 then
         table.insert(result, {
-            version = tostring(info.version or self.VERSION or "1.7.2"),
+            version = tostring(info.version or self.VERSION or "1.7.3"),
             highlights = info.highlights,
         })
     end

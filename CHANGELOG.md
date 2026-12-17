@@ -5,6 +5,12 @@ All notable changes to **ForeverAlts** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.3] - 2026-12-17
+
+### Fixed
+- **First Aid Strictly Raw Bandage Cloth (`fcf4f02`)**: Replaced the `isTailoringSupply` blacklist fallback with strict `FIRST_AID_CLOTH_IDS` / `FIRST_AID_CLOTH_NAMES` allowlists and `TAILORING_BOLT_IDS` in `data.lua`, ensuring `FA: ON` alts only receive raw bandage cloth (+ First Aid manuals). `Bolt of Linen Cloth`, `Bolt of Woolen Cloth`, `Bolt of Silk Cloth`, `Bolt of Mageweave`, `Bolt of Runecloth`, `Spider's Silk`, `Felcloth`, `Mooncloth`, and vendor threads/dyes/bleach no longer fall back to First Aid and remain in your Tailor's bags when no other Tailor exists (covered in `tests/selftest.lua` block `43`).
+- **Shift+Left-Click Partial Stack Append (`49f0296`)**: Updated `FillSendMailNextBatch` (`data.lua`) so holding Shift and clicking `[ AUTO-FILL ]` while an alt is already loaded checks for newly unlocked partial gathering stacks (`not IsContainerSlotLocked`) and appends them into the remaining free Send Mail slots instead of exiting early with `"Only <Alt> has mail-ready items"` (covered in `tests/selftest.lua` block `46j`).
+
 ## [1.7.2] - 2026-12-17
 
 ### Added
