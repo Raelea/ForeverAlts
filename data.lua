@@ -8184,6 +8184,17 @@ function ForeverAlts:PrintMailRouting()
     return fb, true
 end
 
+local function IsContainerSlotLocked(bagID, slot)
+    if C_Container and C_Container.GetContainerItemInfo then
+        local info = C_Container.GetContainerItemInfo(bagID, slot)
+        return info and (info.isLocked == true) or false
+    elseif GetContainerItemInfo then
+        local raw = { GetContainerItemInfo(bagID, slot) }
+        return (raw[3] == true)
+    end
+    return false
+end
+
 function ForeverAlts:FillSendMailNextBatch(targetRecipient, isSimulated, flushPartials, allowCycle)
     if InCombatLockdown and InCombatLockdown() then
         self:Print("|cffff4444Cannot auto-fill mail while in combat.|r")
@@ -8261,6 +8272,7 @@ function ForeverAlts:FillSendMailNextBatch(targetRecipient, isSimulated, flushPa
     local chosenGroup
     local totalSorted = 0
     local chosenIdx = 1
+    local isAppendingPartials = false
     if targetRecipient and summary.byRecipient[targetRecipient] then
         if not self:IsCurrentPlayer(targetRecipient) then
             chosenGroup = summary.byRecipient[targetRecipient]
@@ -8275,39 +8287,61 @@ function ForeverAlts:FillSendMailNextBatch(targetRecipient, isSimulated, flushPa
         table.sort(sortedRecipients, function(a, b) return a.destName < b.destName end)
         totalSorted = #sortedRecipients
         if wantsCycle then
-            if totalSorted <= 1 then
-                local onlyGroup = sortedRecipients[1]
-                if onlyGroup and NormMailName(onlyGroup.destName) == NormMailName(curTo) then
-                    local held = summary.heldPartialStacks or 0
-                    if held > 0 and not flushPartials then
-                        self:Print(string.format("|cff57d6e8[Mail Router]|r Only %s has mail ready (%d partial stacks held — Shift-Click Auto-Fill to include partials).",
-                            onlyGroup.destName, held))
-                    else
-                        self:Print(string.format("|cff57d6e8[Mail Router]|r Only %s has mail-ready items in your bags.", onlyGroup.destName))
-                    end
-                    return false, "Only one recipient ready"
-                end
-            end
             local curNorm = NormMailName(curTo)
-            local curIdx = nil
-            for i, grp in ipairs(sortedRecipients) do
-                if NormMailName(grp.destName) == curNorm then
-                    curIdx = i
-                    break
-                end
-            end
-            if curIdx then
-                chosenIdx = (curIdx % totalSorted) + 1
-            else
-                chosenIdx = 1
+            if flushPartials == true and hasAttach and not isSimulated then
                 for i, grp in ipairs(sortedRecipients) do
-                    if grp.destName > curTo then
-                        chosenIdx = i
+                    if NormMailName(grp.destName) == curNorm then
+                        local hasUnlockedNewItem = false
+                        for _, itm in ipairs(grp.items) do
+                            if not IsContainerSlotLocked(itm.bag, itm.slot) then
+                                hasUnlockedNewItem = true
+                                break
+                            end
+                        end
+                        if hasUnlockedNewItem then
+                            chosenGroup = grp
+                            chosenIdx = i
+                            isAppendingPartials = true
+                        end
                         break
                     end
                 end
             end
-            chosenGroup = sortedRecipients[chosenIdx]
+
+            if not isAppendingPartials then
+                if totalSorted <= 1 then
+                    local onlyGroup = sortedRecipients[1]
+                    if onlyGroup and NormMailName(onlyGroup.destName) == curNorm then
+                        local held = summary.heldPartialStacks or 0
+                        if held > 0 and not flushPartials then
+                            self:Print(string.format("|cff57d6e8[Mail Router]|r Only %s has mail ready (%d partial stacks held — Shift-Click Auto-Fill to include partials).",
+                                onlyGroup.destName, held))
+                        else
+                            self:Print(string.format("|cff57d6e8[Mail Router]|r Only %s has mail-ready items in your bags.", onlyGroup.destName))
+                        end
+                        return false, "Only one recipient ready"
+                    end
+                end
+                local curIdx = nil
+                for i, grp in ipairs(sortedRecipients) do
+                    if NormMailName(grp.destName) == curNorm then
+                        curIdx = i
+                        break
+                    end
+                end
+                if curIdx then
+                    chosenIdx = (curIdx % totalSorted) + 1
+                else
+                    chosenIdx = 1
+                    for i, grp in ipairs(sortedRecipients) do
+                        if grp.destName > curTo then
+                            chosenIdx = i
+                            break
+                        end
+                    end
+                end
+                chosenGroup = sortedRecipients[chosenIdx]
+            end
         else
             chosenGroup = sortedRecipients[1]
             chosenIdx = 1
@@ -8326,7 +8360,7 @@ function ForeverAlts:FillSendMailNextBatch(targetRecipient, isSimulated, flushPa
     end
 
     local didClearExisting = false
-    if wantsCycle and not isSimulated and hasAttach then
+    if wantsCycle and not isSimulated and hasAttach and not isAppendingPartials then
         local cleared = self:ClearSendMailAttachments()
         if not cleared then
             self:Print("|cffffb547[Mail Router]|r Could not clear current attachments to cycle. Clear or send manually.")
@@ -8395,15 +8429,7 @@ function ForeverAlts:FillSendMailNextBatch(targetRecipient, isSimulated, flushPa
                 table.insert(attachedBagItems, itm.bagAlloc)
             end
         else
-            -- Check if item is locked
-            local isLocked = false
-            if C_Container and C_Container.GetContainerItemInfo then
-                local info = C_Container.GetContainerItemInfo(itm.bag, itm.slot)
-                isLocked = info and info.isLocked
-            elseif GetContainerItemInfo then
-                local raw = { GetContainerItemInfo(itm.bag, itm.slot) }
-                isLocked = raw[3]
-            end
+            local isLocked = IsContainerSlotLocked(itm.bag, itm.slot)
 
             if not isLocked then
                 local targetSlot = freeAttachSlots[1]
@@ -8450,18 +8476,29 @@ function ForeverAlts:FillSendMailNextBatch(targetRecipient, isSimulated, flushPa
     if attachedCount > 0 then
         self.pendingSendBagDraft = nil
         self.activeMailAutoFillRecipient = chosenGroup.destName
-        if #attachedBagItems > 0 then
+        local finalBagItems = attachedBagItems
+        if isAppendingPartials and prevBagDraft and type(prevBagDraft.bags) == "table"
+            and NormMailName(prevBagDraft.destName) == NormMailName(chosenGroup.destName) then
+            local merged = {}
+            for _, oldB in ipairs(prevBagDraft.bags) do table.insert(merged, oldB) end
+            for _, newB in ipairs(attachedBagItems) do table.insert(merged, newB) end
+            finalBagItems = merged
+        end
+        if #finalBagItems > 0 then
             self.activeBagMailDraft = {
                 destKey = chosenGroup.destKey,
                 destName = chosenGroup.destName,
-                bags = attachedBagItems,
+                bags = finalBagItems,
             }
         else
             self.activeBagMailDraft = nil
         end
         local coloredName = self:ColorizePlayerName(chosenGroup.destName, chosenGroup.classFile)
         local postageStr = self:FormatMoney(attachedCount * (self.MAIL_POSTAGE_COPPER or 30), true)
-        if totalSorted > 1 then
+        if isAppendingPartials then
+            self:Print(string.format("|cff57d6e8[Mail Router]|r Added %d partial stack(s) for %s (additional postage: %s). Review and click |cff00ff66Send Mail|r.",
+                attachedCount, coloredName, postageStr))
+        elseif totalSorted > 1 then
             self:Print(string.format("|cff57d6e8[Mail Router]|r Loaded package for %s (%d items, postage: %s) [%d/%d]. Click Auto-Fill again to cycle or |cff00ff66Send Mail|r to send.",
                 coloredName, attachedCount, postageStr, chosenIdx, totalSorted))
         else

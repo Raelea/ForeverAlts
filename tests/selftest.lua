@@ -6707,6 +6707,176 @@ function ForeverAlts:RunSelfTest()
         ForeverAltsDB = prevDB; ForeverAltsDB = ForeverAltsDB
     end
 
+    do -- 46j. Shift+Left-Click Auto-Fill appends partial stacks into loaded Send Mail without clearing
+        local prevDB = ForeverAltsDB
+        local prevPrimary = self.curPlayerPrimary
+        local prevName = self.curPlayerName
+        local prevFull = self.curPlayerFullName
+        local prevKey = self.curPlayerKey
+        local prevGetItemInfo = self.GetItemInfo
+        local prevGetItemInstant = self.GetItemInfoInstant
+        local prevGetNumSlots = self.GetNumContainerSlots
+        local prevGetItemData = self.GetContainerItemData
+        local prevUnitFaction = UnitFactionGroup
+        local prevGetSendMail = GetSendMailItem
+        local prevClickSendMail = ClickSendMailItemButton
+        local prevClearSendMail = ClearSendMail
+        local prevPickup = PickupContainerItem
+        local prevCPickup = C_Container and C_Container.PickupContainerItem
+        local prevGetCInfo = C_Container and C_Container.GetContainerItemInfo
+        local prevCursorHas = CursorHasItem
+
+        local shiftItems = {
+            [2672] = { "Stringy Wolf Meat", "|cffffffff|Hitem:2672::::::::60:::::|h[Stringy Wolf Meat]|h|r", 1, 1, 0, "Trade Goods", "Cooking", 20, "", "", 20, 7, 8, 0 },
+            [2447] = { "Peacebloom",        "|cffffffff|Hitem:2447::::::::60:::::|h[Peacebloom]|h|r",        1, 1, 0, "Trade Goods", "Herb",    20, "", "", 10, 7, 9, 0 },
+        }
+        local shiftDB = {
+            settings = { mailFullStacksOnly = true, mailProfitGuard = true, ignoredMailItems = {} },
+            characters = {
+                ["Nascana Stamen-Forever"] = {
+                    name = "Nascana", fullName = "Nascana Stamen-Forever",
+                    faction = "Alliance", classFile = "MAGE", level = 4, realm = "Forever",
+                    professions = { primary = { { name = "Tailoring", rank = 50 } } },
+                },
+                ["Nashew Ferrum-Forever"] = {
+                    name = "Nashew", fullName = "Nashew Ferrum-Forever",
+                    faction = "Alliance", classFile = "PALADIN", level = 12, realm = "Forever",
+                    routeCooking = true,
+                    mailStreams = { herbs = true },
+                    professions = { primary = { { name = "Herbalism", rank = 75 }, { name = "Alchemy", rank = 50 } } },
+                },
+            },
+        }
+        ForeverAltsDB = shiftDB; ForeverAltsDB = shiftDB
+        self.curPlayerPrimary = "Nascana"
+        self.curPlayerName = "Nascana"
+        self.curPlayerFullName = "Nascana Stamen-Forever"
+        self.curPlayerKey = "Nascana Stamen-Forever"
+        UnitFactionGroup = function() return "Alliance", "Alliance" end
+
+        local bagSlots = {
+            [0] = {
+                { id = 2672, count = 6  }, -- Stringy Wolf Meat -> Nashew (not partial-held)
+                { id = 2447, count = 14 }, -- Partial Peacebloom (14/20, 140c > 30c) -> held until Shift-Click!
+            },
+        }
+        self.GetItemInfo = function(selfOrID, id)
+            local target = tonumber((type(selfOrID) == "table" and id) or selfOrID)
+            local row = target and shiftItems[target]
+            if row then return unpack(row) end
+            return nil
+        end
+        self.GetItemInfoInstant = function(selfOrID, id)
+            local target = tonumber((type(selfOrID) == "table" and id) or selfOrID)
+            local row = target and shiftItems[target]
+            if row then return target, row[6], row[7], row[9], 0, row[12], row[13] end
+            return nil
+        end
+        self.GetNumContainerSlots = function(_, b) return bagSlots[b] and #bagSlots[b] or 0 end
+        self.GetContainerItemData = function(_, b, s)
+            local it = bagSlots[b] and bagSlots[b][s]
+            if it then return it.id, it.count, shiftItems[it.id][2] end
+            return nil
+        end
+
+        local sendSlots = {}
+        local lockedSlots = {}
+        local cursorSlot = nil
+        GetSendMailItem = function(idx)
+            local s = sendSlots[idx]
+            if s then return s.name, s.id end
+            return nil
+        end
+        CursorHasItem = function() return cursorSlot ~= nil end
+        local function MockPickup(b, s)
+            local it = bagSlots[b] and bagSlots[b][s]
+            if it then
+                cursorSlot = { bag = b, slot = s, id = it.id, name = shiftItems[it.id][1] }
+            end
+        end
+        PickupContainerItem = MockPickup
+        if C_Container then
+            C_Container.PickupContainerItem = MockPickup
+            C_Container.GetContainerItemInfo = function(b, s)
+                if lockedSlots[b .. ":" .. s] then return { isLocked = true } end
+                return nil
+            end
+        end
+        ClickSendMailItemButton = function(idx, isClear)
+            if isClear or not cursorSlot then
+                local existing = sendSlots[idx]
+                if existing then
+                    lockedSlots[existing.bag .. ":" .. existing.slot] = nil
+                    sendSlots[idx] = nil
+                end
+            else
+                sendSlots[idx] = cursorSlot
+                lockedSlots[cursorSlot.bag .. ":" .. cursorSlot.slot] = true
+                cursorSlot = nil
+            end
+        end
+        ClearSendMail = function()
+            for i = 1, 12 do
+                local existing = sendSlots[i]
+                if existing then
+                    lockedSlots[existing.bag .. ":" .. existing.slot] = nil
+                    sendSlots[i] = nil
+                end
+            end
+        end
+
+        SendMailFrame:Show()
+        self.activeMailAutoFillRecipient = nil
+        self.activeBagMailDraft = nil
+        self.pendingSendBagDraft = nil
+        if SendMailNameEditBox and SendMailNameEditBox.SetText then SendMailNameEditBox:SetText("") end
+
+        -- 1. Plain Left-Click loads ONLY Stringy Wolf Meat for Nashew
+        local okPlain, whoPlain, cntPlain = self:FillSendMailNextBatch(nil, false, false, true)
+        Assert(okPlain == true and whoPlain == "Nashew" and cntPlain == 1
+            and sendSlots[1] ~= nil and sendSlots[1].id == 2672 and sendSlots[2] == nil,
+            "AutoFillShift: Plain Click 1 attaches Stringy Wolf Meat for Nashew while holding partial Peacebloom")
+
+        -- 2. Shift+Left-Click appends held partial Peacebloom into slot 2 without clearing slot 1
+        local okShift, whoShift, cntShift = self:FillSendMailNextBatch(nil, false, true, true)
+        Assert(okShift == true and whoShift == "Nashew" and cntShift == 1
+            and sendSlots[1] ~= nil and sendSlots[1].id == 2672
+            and sendSlots[2] ~= nil and sendSlots[2].id == 2447,
+            "AutoFillShift: Shift+Left-Click appends partial Peacebloom to Nashew alongside existing slot 1")
+
+        -- 3. Second Shift+Left-Click sees all items for the only recipient are already attached
+        local okShiftAgain, reasonAgain = self:FillSendMailNextBatch(nil, false, true, true)
+        Assert(okShiftAgain == false and reasonAgain == "Only one recipient ready"
+            and sendSlots[1] ~= nil and sendSlots[1].id == 2672
+            and sendSlots[2] ~= nil and sendSlots[2].id == 2447,
+            "AutoFillShift: Second Shift+Click leaves both attachments untouched when no more partials remain")
+
+        if SendMailNameEditBox and SendMailNameEditBox.SetText then SendMailNameEditBox:SetText("") end
+        if SendMailSubjectEditBox and SendMailSubjectEditBox.SetText then SendMailSubjectEditBox:SetText("") end
+        GetSendMailItem = prevGetSendMail
+        ClickSendMailItemButton = prevClickSendMail
+        ClearSendMail = prevClearSendMail
+        PickupContainerItem = prevPickup
+        if C_Container then
+            C_Container.PickupContainerItem = prevCPickup
+            C_Container.GetContainerItemInfo = prevGetCInfo
+        end
+        CursorHasItem = prevCursorHas
+        self.activeMailAutoFillRecipient = nil
+        self.activeBagMailDraft = nil
+        self.pendingSendBagDraft = nil
+        UnitFactionGroup = prevUnitFaction
+        self.GetItemInfo = prevGetItemInfo
+        self.GetItemInfoInstant = prevGetItemInstant
+        self.GetNumContainerSlots = prevGetNumSlots
+        self.GetContainerItemData = prevGetItemData
+        self.curPlayerPrimary = prevPrimary
+        self.curPlayerName = prevName
+        self.curPlayerFullName = prevFull
+        self.curPlayerKey = prevKey
+        ForeverAltsDB = prevDB; ForeverAltsDB = ForeverAltsDB
+    end
+
     -- Restore master state
     if masterState.db then
         ForeverAltsDB = masterState.db; ForeverAltsDB = ForeverAltsDB
