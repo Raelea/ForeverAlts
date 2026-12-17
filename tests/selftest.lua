@@ -5946,7 +5946,7 @@ function ForeverAlts:RunSelfTest()
                 if r.charData.name == "Nasrogue" then rogueRow = r end
             end
         end
-        Assert(bankRow ~= nil and bankRow.gaugeRest.centerText:GetText() == "---"
+        Assert(bankRow ~= nil and bankRow.gaugeRest.valText:GetText() == "---"
             and bankRow.betaRateText:GetText() == "Bank Alt",
             "Issue #2: Bank Alt rested gauge shows muted '---' and 'Bank Alt' text on Overview")
         Assert(rogueRow ~= nil and rogueRow.nudgeLine ~= nil and rogueRow.nudgeLine:IsShown() == true
