@@ -32,21 +32,29 @@ end
 -- ----------------------------------------------------------------------------
 local addonVersion = (C_AddOns and C_AddOns.GetAddOnMetadata and (C_AddOns.GetAddOnMetadata("ForeverAlts", "Version") or C_AddOns.GetAddOnMetadata("clialts", "Version") or C_AddOns.GetAddOnMetadata(addonName or "ForeverAlts", "Version")))
     or (GetAddOnMetadata and (GetAddOnMetadata("ForeverAlts", "Version") or GetAddOnMetadata("clialts", "Version") or GetAddOnMetadata(addonName or "ForeverAlts", "Version")))
-    or "1.7.0"
+    or "1.7.1"
 ForeverAlts.VERSION = addonVersion
 ForeverAlts = CLIAlts
 
 function ForeverAlts:PrintVersion()
-    local ver = tostring(self.VERSION or "1.7.0")
+    local ver = tostring(self.VERSION or "1.7.1")
     self:Print(string.format("ForeverAlts Version: |cff00ff66v%s|r (CurseForge Project #1747176)", ver))
     return ver
 end
 ForeverAlts.WHATS_NEW_MAX_VERSIONS = 4
 ForeverAlts.WHATS_NEW = {
-    version = "1.7.0",
-    title = "What's New in ForeverAlts v1.7.0",
+    version = "1.7.1",
+    title = "What's New in ForeverAlts v1.7.1",
     maxVersions = 4,
     versions = {
+        {
+            version = "1.7.1",
+            date = "2026-12-17",
+            highlights = {
+                "Duplicate Bag Mail Fix: Removed duplicate MAIL_SUCCESS auto-fill firing and debounced post-send auto-fill timers so Auto-Fill After Send never double-queues extra bags to the same alt.",
+                "Pre-Send Bag Capture & Locked Slot Guards: Captures attached bags on SendMailMailButton PreClick / SendMail, refuses to overwrite an already-populated Send Mail window, skips locked container slots, and accounts for currently staged Send Mail bags immediately.",
+            },
+        },
         {
             version = "1.7.0",
             date = "2026-12-17",
@@ -166,7 +174,7 @@ function ForeverAlts:GetWhatsNewVersions(maxVersions)
 
     if type(info.highlights) == "table" and #info.highlights > 0 then
         table.insert(result, {
-            version = tostring(info.version or self.VERSION or "1.7.0"),
+            version = tostring(info.version or self.VERSION or "1.7.1"),
             highlights = info.highlights,
         })
     end

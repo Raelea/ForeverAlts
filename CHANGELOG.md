@@ -5,6 +5,15 @@ All notable changes to **ForeverAlts** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.1] - 2026-12-17
+
+### Fixed
+- **Duplicate Bag Auto-Fill & Pre-Send Capture**: Fixed an issue where `autoFillMailOnSend` could queue extra bags to an alt (such as sending 4 bags when an alt only needed 2):
+  - Removed `MAIL_SUCCESS` from outgoing mail confirmation/auto-fill handling (`core.lua`), leaving `MAIL_SEND_SUCCESS` with `mailAutoFillTimerPending` timer coalescing.
+  - Added `SendMailMailButton` `PreClick` and `SendMail` hooks calling `CaptureOutgoingBagMailDraft()` using `GetSendMailItemLink` / `GetSendMailItem` so sent bags are recorded in `pendingBagsInTransit` even if `activeBagMailDraft` was cleared before clicking Send.
+  - Added `HasAnySendMailAttachment()` guard to `FillSendMailNextBatch()` to refuse overwriting an already-populated Send Mail window and preserve `activeBagMailDraft` when 0 items attach, updated `CreateVirtualBagStates()` to reflect currently staged Send Mail bag attachments, and filtered `isLocked` container slots out of `GetMailReadySummary()`.
+  - Added block `46h` regression tests in `tests/selftest.lua` covering double-fill refusal, draft preservation, locked-slot skipping, and `CaptureOutgoingBagMailDraft` pre-send fallback.
+
 ## [1.7.0] - 2026-12-17
 
 ### Added
