@@ -6869,6 +6869,27 @@ function ForeverAlts:CreateVirtualBagStates()
             states[k] = BuildSingleVirtualBagState(self, c, bagMeta)
         end
     end
+    local draft = self.activeBagMailDraft
+    if draft and type(draft.bags) == "table" and self.HasAnySendMailAttachment and self:HasAnySendMailAttachment() then
+        local st = draft.destKey and states[draft.destKey] or nil
+        if not st and draft.destName then
+            local dBase = tostring(draft.destName):gsub("^%s+", ""):gsub("%s+$", ""):lower():match("^([^%-]+)")
+            for _, cand in pairs(states) do
+                if cand.char and cand.char.name then
+                    local cBase = tostring(cand.char.name):lower():match("^([^%-]+)")
+                    if dBase and cBase and dBase == cBase then
+                        st = cand
+                        break
+                    end
+                end
+            end
+        end
+        if st then
+            for _, alloc in ipairs(draft.bags) do
+                ApplyVirtualBagEquip(st, alloc, alloc.matchKind)
+            end
+        end
+    end
     return states
 end
 
@@ -7088,19 +7109,98 @@ function ForeverAlts:ResolveBagDestination(bagInfo, virtualStates, mutate)
     return FallbackToBankMule()
 end
 
+function ForeverAlts:HasAnySendMailAttachment()
+    if not GetSendMailItem then return false end
+    local maxAttach = ATTACHMENTS_MAX_SEND or 12
+    for i = 1, maxAttach do
+        if GetSendMailItem(i) ~= nil then
+            return true
+        end
+    end
+    return false
+end
+
+function ForeverAlts:CaptureOutgoingBagMailDraft(recipient)
+    if not recipient or recipient == "" then
+        return false, nil
+    end
+    local maxAttach = ATTACHMENTS_MAX_SEND or 12
+    local captured = {}
+    local activeDraft = self.activeBagMailDraft
+    local usedDraftIdx = {}
+    local activeMatchesRecipient = false
+    if activeDraft and type(activeDraft.bags) == "table" then
+        local rBase = tostring(recipient):gsub("^%s+", ""):gsub("%s+$", ""):lower():match("^([^%-]+)")
+        local dBase = activeDraft.destName and tostring(activeDraft.destName):gsub("^%s+", ""):gsub("%s+$", ""):lower():match("^([^%-]+)")
+        local kBase = activeDraft.destKey and tostring(activeDraft.destKey):gsub("^%s+", ""):gsub("%s+$", ""):lower():match("^([^%-]+)")
+        if rBase and (rBase == dBase or rBase == kBase) then
+            activeMatchesRecipient = true
+        end
+    end
+
+    for i = 1, maxAttach do
+        local link = GetSendMailItemLink and GetSendMailItemLink(i) or nil
+        local itmName, itmID = nil, nil
+        if GetSendMailItem then
+            itmName, itmID = GetSendMailItem(i)
+        end
+        local idArg = link or (type(itmID) == "number" and itmID > 0 and itmID) or nil
+        if idArg then
+            local bagInfo = self:GetBagItemInfo(idArg, nil, nil, type(itmName) == "string" and itmName or nil, nil, link, nil, nil, nil)
+            if bagInfo and bagInfo.slotSize and bagInfo.slotSize > 0 then
+                local matchedKind = nil
+                if activeMatchesRecipient then
+                    for dIdx, dAlloc in ipairs(activeDraft.bags) do
+                        if not usedDraftIdx[dIdx] and dAlloc.bagKind == bagInfo.bagKind and dAlloc.slotSize == bagInfo.slotSize then
+                            usedDraftIdx[dIdx] = true
+                            matchedKind = dAlloc.matchKind
+                            break
+                        end
+                    end
+                end
+                table.insert(captured, {
+                    bagKind = bagInfo.bagKind,
+                    slotSize = bagInfo.slotSize,
+                    specKey = bagInfo.specKey,
+                    matchKind = matchedKind,
+                })
+            end
+        end
+    end
+
+    if #captured > 0 then
+        local destChar = self.FindCharacter and self:FindCharacter(recipient)
+        self.pendingSendBagDraft = {
+            destKey = destChar and (destChar.key or destChar.fullName) or nil,
+            destName = (destChar and destChar.name) or recipient,
+            bags = captured,
+        }
+        return true, self.pendingSendBagDraft
+    end
+    return false, nil
+end
+
+local function TargetMatchesBagDraft(target, draftObj)
+    if not draftObj then return false end
+    if not target or target == "" then return true end
+    local sBase = tostring(target):gsub("^%s+", ""):gsub("%s+$", ""):lower():match("^([^%-]+)")
+    if not sBase then return true end
+    local dNameBase = draftObj.destName and tostring(draftObj.destName):gsub("^%s+", ""):gsub("%s+$", ""):lower():match("^([^%-]+)")
+    local dKeyBase = draftObj.destKey and tostring(draftObj.destKey):gsub("^%s+", ""):gsub("%s+$", ""):lower():match("^([^%-]+)")
+    return (dNameBase == sBase) or (dKeyBase == sBase)
+end
+
 function ForeverAlts:ConfirmSentBagMail(sentTarget)
-    local draft = self.activeBagMailDraft
+    local draft = nil
+    if TargetMatchesBagDraft(sentTarget, self.pendingSendBagDraft) then
+        draft = self.pendingSendBagDraft
+    elseif TargetMatchesBagDraft(sentTarget, self.activeBagMailDraft) then
+        draft = self.activeBagMailDraft
+    end
+    self.pendingSendBagDraft = nil
     self.activeBagMailDraft = nil
     if not draft or not draft.bags or #draft.bags == 0 then
         return false, nil
-    end
-
-    if sentTarget and sentTarget ~= "" and draft.destName then
-        local sBase = tostring(sentTarget):lower():match("^([^%-]+)")
-        local dBase = tostring(draft.destName):lower():match("^([^%-]+)")
-        if sBase and dBase and sBase ~= dBase then
-            return false, nil
-        end
     end
 
     if ForeverAltsDB and ForeverAltsDB.characters then
@@ -7906,24 +8006,34 @@ function ForeverAlts:GetMailReadySummary(opts)
     for bagID = firstBag, lastBag do
         local numSlots = self:GetNumContainerSlots(bagID)
         for slot = 1, numSlots do
-            local itemID, count, itemLink = self:GetContainerItemData(bagID, slot)
-            if itemID and itemID > 0 and (count or 0) > 0 then
-                local bagInfo = self:GetBagItemInfo(itemID, nil, nil, nil, nil, itemLink, bagID, slot, nil)
-                if bagInfo then
-                    if not bagInfo.isBound and bagInfo.slotSize and bagInfo.slotSize > 0
-                        and not (self.IsItemMailIgnored and self:IsItemMailIgnored(itemID, bagInfo.name)) then
-                        table.insert(pendingBagEntries, {
-                            bag = bagID,
-                            slot = slot,
-                            itemID = itemID,
-                            count = count,
-                            itemLink = itemLink,
-                            bagInfo = bagInfo,
-                        })
+            local isLocked = false
+            if C_Container and C_Container.GetContainerItemInfo then
+                local cInfo = C_Container.GetContainerItemInfo(bagID, slot)
+                isLocked = cInfo and (cInfo.isLocked == true) or false
+            elseif GetContainerItemInfo then
+                local raw = { GetContainerItemInfo(bagID, slot) }
+                isLocked = (raw[3] == true)
+            end
+            if not isLocked then
+                local itemID, count, itemLink = self:GetContainerItemData(bagID, slot)
+                if itemID and itemID > 0 and (count or 0) > 0 then
+                    local bagInfo = self:GetBagItemInfo(itemID, nil, nil, nil, nil, itemLink, bagID, slot, nil)
+                    if bagInfo then
+                        if not bagInfo.isBound and bagInfo.slotSize and bagInfo.slotSize > 0
+                            and not (self.IsItemMailIgnored and self:IsItemMailIgnored(itemID, bagInfo.name)) then
+                            table.insert(pendingBagEntries, {
+                                bag = bagID,
+                                slot = slot,
+                                itemID = itemID,
+                                count = count,
+                                itemLink = itemLink,
+                                bagInfo = bagInfo,
+                            })
+                        end
+                    else
+                        local dest = self:GetMaterialDestination(itemID, nil, nil, nil, nil, itemLink, bagID, slot)
+                        RecordRoutedItem(dest, itemID, count, itemLink, bagID, slot)
                     end
-                else
-                    local dest = self:GetMaterialDestination(itemID, nil, nil, nil, nil, itemLink, bagID, slot)
-                    RecordRoutedItem(dest, itemID, count, itemLink, bagID, slot)
                 end
             end
         end
@@ -8018,6 +8128,12 @@ function ForeverAlts:FillSendMailNextBatch(targetRecipient, isSimulated, flushPa
         return false, "SendMailFrame not visible"
     end
 
+    if not isSimulated and self:HasAnySendMailAttachment() then
+        local curTo = (SendMailNameEditBox and SendMailNameEditBox.GetText and SendMailNameEditBox:GetText()) or ""
+        self:Print(string.format("|cffffb547[Mail Router]|r Mail already has attachments loaded%s. Click |cff00ff66Send Mail|r first.", curTo ~= "" and (" for " .. curTo) or ""))
+        return false, "Mail already populated"
+    end
+
     local summary = self:GetMailReadySummary({ flushPartials = (flushPartials == true) })
     if not summary or summary.totalPackages == 0 or not next(summary.byRecipient) then
         local held = summary and summary.heldPartialStacks or 0
@@ -8069,7 +8185,7 @@ function ForeverAlts:FillSendMailNextBatch(targetRecipient, isSimulated, flushPa
 
     -- Clear any active petty-cash top-up draft when loading item mail
     self.activeTopUpDraft = nil
-    self.activeBagMailDraft = nil
+    local prevBagDraft = self.activeBagMailDraft
     if not isSimulated and MoneyInputFrame_SetCopper and SendMailMoney then
         pcall(MoneyInputFrame_SetCopper, SendMailMoney, 0)
     end
@@ -8178,12 +8294,15 @@ function ForeverAlts:FillSendMailNextBatch(targetRecipient, isSimulated, flushPa
     end
 
     if attachedCount > 0 then
+        self.pendingSendBagDraft = nil
         if #attachedBagItems > 0 then
             self.activeBagMailDraft = {
                 destKey = chosenGroup.destKey,
                 destName = chosenGroup.destName,
                 bags = attachedBagItems,
             }
+        else
+            self.activeBagMailDraft = nil
         end
         local coloredName = self:ColorizePlayerName(chosenGroup.destName, chosenGroup.classFile)
         local postageStr = self:FormatMoney(attachedCount * (self.MAIL_POSTAGE_COPPER or 30), true)
@@ -8193,6 +8312,7 @@ function ForeverAlts:FillSendMailNextBatch(targetRecipient, isSimulated, flushPa
             pcall(PlaySound, SOUNDKIT.IG_BACKPACK_OPEN)
         end
     else
+        self.activeBagMailDraft = prevBagDraft
         self:Print(string.format("Could not attach items for %s (items may be locked).", chosenGroup.destName))
     end
 

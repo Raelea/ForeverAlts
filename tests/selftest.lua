@@ -6355,6 +6355,91 @@ function ForeverAlts:RunSelfTest()
         Assert(bagDB.characters["HighMissing-Forever"].pendingBagsInTransit == nil,
             "BagsRoute: ScanMailInbox clears pendingBagsInTransit when mailbox is empty")
 
+        -- 46h. Regression: Double-fill guard, locked slot skip, and CaptureOutgoingBagMailDraft pre-send fallback
+        self.curPlayerPrimary = "Sender"
+        self.curPlayerName = "Sender"
+        self.curPlayerFullName = "Sender-Forever"
+        self.curPlayerKey = "Sender-Forever"
+        local prevGetSendMailItem = GetSendMailItem
+        local prevGetSendMailItemLink = GetSendMailItemLink
+        local prevContainerItemInfo = C_Container and C_Container.GetContainerItemInfo
+
+        bagDB.characters["HighMissing-Forever"].bags.carried = MakeCarried(10, 10, 0, 0, 20)
+        bagDB.characters["LowMissing-Forever"].bags.carried = MakeCarried(8, 8, 0, 0, 20)
+        bagDB.characters["MidUpgrade-Forever"].bags.carried = MakeCarried(14, 14, 14, 14, 20)
+        inv[0] = {
+            { id = 4238, count = 1 },
+            { id = 4238, count = 1 },
+            { id = 4238, count = 1 },
+            { id = 4238, count = 1 },
+        }
+        local okDoubleFill1, destDouble1, cntDouble1 = self:FillSendMailNextBatch("HighMissing", true)
+        Assert(okDoubleFill1 == true and destDouble1 == "HighMissing" and cntDouble1 == 2
+            and self.activeBagMailDraft ~= nil and #self.activeBagMailDraft.bags == 2,
+            "BagsRoute: FillSendMailNextBatch stages 2 bags matching HighMissing's 2 empty slots")
+
+        GetSendMailItem = function(idx)
+            if idx == 1 or idx == 2 then return "Linen Bag", 4238 end
+            return nil
+        end
+        local okPop, reasonPop = self:FillSendMailNextBatch("HighMissing", false)
+        Assert(okPop == false and reasonPop == "Mail already populated"
+            and self.activeBagMailDraft ~= nil and #self.activeBagMailDraft.bags == 2,
+            "BagsRoute: FillSendMailNextBatch refuses overwrite and preserves activeBagMailDraft when SendMail has attachments")
+
+        local sumWithStaged = self:GetMailReadySummary()
+        Assert(sumWithStaged.byRecipient["HighMissing"] == nil
+            and sumWithStaged.byRecipient["LowMissing"] ~= nil and #sumWithStaged.byRecipient["LowMissing"].items == 2,
+            "BagsRoute: GetMailReadySummary accounts for staged activeBagMailDraft without double-queuing HighMissing")
+
+        GetSendMailItem = function() return nil end
+        self.activeBagMailDraft = nil
+        if C_Container then
+            C_Container.GetContainerItemInfo = function(b, s)
+                if b == 0 and (s == 1 or s == 2) then return { isLocked = true } end
+                return nil
+            end
+        end
+        local sumLocked = self:GetMailReadySummary()
+        Assert(sumLocked.byRecipient["HighMissing"] ~= nil and #sumLocked.byRecipient["HighMissing"].items == 2
+            and sumLocked.byRecipient["LowMissing"] == nil,
+            "BagsRoute: GetMailReadySummary skips locked container slots")
+        if C_Container then
+            C_Container.GetContainerItemInfo = prevContainerItemInfo
+        end
+
+        -- Pre-send capture fallback succeeds even if activeBagMailDraft was nil
+        self.activeBagMailDraft = nil
+        self.pendingSendBagDraft = nil
+        GetSendMailItem = function(idx)
+            if idx == 1 or idx == 2 then return "Linen Bag", 4238 end
+            return nil
+        end
+        GetSendMailItemLink = function(idx)
+            if idx == 1 or idx == 2 then return "|cffffffff|Hitem:4238::::::::60:::::|h[Linen Bag]|h|r" end
+            return nil
+        end
+        local okCap, capDraft = self:CaptureOutgoingBagMailDraft("HighMissing")
+        Assert(okCap == true and capDraft ~= nil and #capDraft.bags == 2,
+            "BagsRoute: CaptureOutgoingBagMailDraft captures attached bags before SendMail clears slots")
+        GetSendMailItem = function() return nil end
+        GetSendMailItemLink = function() return nil end
+        local okConfCap = self:ConfirmSentBagMail("HighMissing")
+        Assert(okConfCap == true and bagDB.characters["HighMissing-Forever"].pendingBagsInTransit ~= nil
+            and #bagDB.characters["HighMissing-Forever"].pendingBagsInTransit == 2,
+            "BagsRoute: ConfirmSentBagMail records 2 in-transit bags from pre-send capture")
+        inv[0] = { { id = 4238, count = 1 }, { id = 4238, count = 1 } }
+        local sumAfterCap = self:GetMailReadySummary()
+        Assert(sumAfterCap.byRecipient["HighMissing"] == nil
+            and sumAfterCap.byRecipient["LowMissing"] ~= nil and #sumAfterCap.byRecipient["LowMissing"].items == 2,
+            "BagsRoute: Remaining 2 Linen Bags route only to LowMissing after HighMissing has 2 in transit")
+
+        GetSendMailItem = prevGetSendMailItem
+        GetSendMailItemLink = prevGetSendMailItemLink
+        if C_Container then
+            C_Container.GetContainerItemInfo = prevContainerItemInfo
+        end
+        self.pendingSendBagDraft = nil
         GetInboxNumItems = prevInboxNum
         GetInboxHeaderInfo = prevInboxHdr
         C_TooltipInfo = prevTooltipInfo

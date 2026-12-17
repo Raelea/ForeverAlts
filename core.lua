@@ -178,7 +178,6 @@ local safeEvents = {
     "MAIL_SHOW",
     "MAIL_CLOSED",
     "MAIL_SEND_SUCCESS",
-    "MAIL_SUCCESS",
     "BAG_OPEN",
     "BAG_CLOSED",
     "HEARTHSTONE_BOUND",
@@ -202,6 +201,7 @@ end
 
 local invScanTimer = nil
 local pendingBankScan = false
+local mailAutoFillTimerPending = false
 
 function ForeverAlts:ScheduleInventoryScan(scanBank)
     if scanBank then
@@ -497,6 +497,23 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
             ForeverAlts._sendMailHooked = true
             hooksecurefunc("SendMail", function(recipient)
                 ForeverAlts.lastMailSendTarget = recipient
+                if ForeverAlts.CaptureOutgoingBagMailDraft then
+                    ForeverAlts:CaptureOutgoingBagMailDraft(recipient)
+                end
+            end)
+        end
+        if not ForeverAlts._sendMailBtnHooked and SendMailMailButton and SendMailMailButton.HookScript then
+            ForeverAlts._sendMailBtnHooked = true
+            pcall(function()
+                SendMailMailButton:HookScript("PreClick", function()
+                    local recip = SendMailNameEditBox and SendMailNameEditBox.GetText and SendMailNameEditBox:GetText()
+                    if recip and recip ~= "" then
+                        ForeverAlts.lastMailSendTarget = recip
+                        if ForeverAlts.CaptureOutgoingBagMailDraft then
+                            ForeverAlts:CaptureOutgoingBagMailDraft(recip)
+                        end
+                    end
+                end)
             end)
         end
         ForeverAlts:ScanMailInbox()
@@ -521,7 +538,7 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
         end
         ForeverAlts:RequestRender()
 
-    elseif event == "MAIL_SEND_SUCCESS" or event == "MAIL_SUCCESS" then
+    elseif event == "MAIL_SEND_SUCCESS" then
         local sentTarget = (ForeverAlts.activeTopUpDraft and ForeverAlts.activeTopUpDraft.name)
             or ForeverAlts.lastMailSendTarget
             or (SendMailNameEditBox and SendMailNameEditBox.GetText and SendMailNameEditBox:GetText())
@@ -558,20 +575,27 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
             end
         elseif not ForeverAlts._lastTopUpSendTime or (nowT - ForeverAlts._lastTopUpSendTime) > 0.5 then
             if ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.autoFillMailOnSend then
-                SafeAfter(0.35, function()
-                    local isVisible = SendMailFrame and ((SendMailFrame.IsVisible and SendMailFrame:IsVisible()) or (SendMailFrame.IsShown and SendMailFrame:IsShown()))
-                    if isVisible then
-                        local summary = ForeverAlts:GetMailReadySummary()
-                        if summary and summary.totalPackages > 0 then
-                            ForeverAlts:FillSendMailNextBatch()
-                        else
-                            ForeverAlts:Print("|cff00ff66[Mail Router]|r All routed alt mail packages sent!")
-                            if ForeverAlts.UpdateMailAutoFillButton then
-                                ForeverAlts:UpdateMailAutoFillButton()
+                if not mailAutoFillTimerPending then
+                    mailAutoFillTimerPending = true
+                    SafeAfter(0.35, function()
+                        mailAutoFillTimerPending = false
+                        local isVisible = SendMailFrame and ((SendMailFrame.IsVisible and SendMailFrame:IsVisible()) or (SendMailFrame.IsShown and SendMailFrame:IsShown()))
+                        if isVisible then
+                            if ForeverAlts.HasAnySendMailAttachment and ForeverAlts:HasAnySendMailAttachment() then
+                                return
+                            end
+                            local summary = ForeverAlts:GetMailReadySummary()
+                            if summary and summary.totalPackages > 0 then
+                                ForeverAlts:FillSendMailNextBatch()
+                            else
+                                ForeverAlts:Print("|cff00ff66[Mail Router]|r All routed alt mail packages sent!")
+                                if ForeverAlts.UpdateMailAutoFillButton then
+                                    ForeverAlts:UpdateMailAutoFillButton()
+                                end
                             end
                         end
-                    end
-                end)
+                    end)
+                end
             else
                 if ForeverAlts.UpdateMailAutoFillButton then
                     SafeAfter(0.35, function()
@@ -585,6 +609,8 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
         ForeverAlts.hasAnnouncedMailThisSession = nil
         ForeverAlts.activeTopUpDraft = nil
         ForeverAlts.activeBagMailDraft = nil
+        ForeverAlts.pendingSendBagDraft = nil
+        mailAutoFillTimerPending = false
 
     elseif event == "HEARTHSTONE_BOUND" then
         ForeverAlts:CollectCurrentCharacter()
