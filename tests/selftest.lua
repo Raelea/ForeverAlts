@@ -1350,6 +1350,43 @@ function ForeverAlts:RunSelfTest()
         onKeyDownScript(mFrame, "ESCAPE")
         Assert(mFrame:IsShown() == false, "Phase 6: OnKeyDown ESCAPE closes mainFrame")
 
+        -- 7f-2. Keyboard propagation lets movement/outside keys pass through and stays combat-safe
+        mFrame:Show()
+        Assert(mFrame:GetPropagateKeyboardInput() == true,
+            "Phase 6: mainFrame defaults to SetPropagateKeyboardInput(true) on show")
+        for _, passKey in ipairs({ "W", "A", "S", "D", "SPACE" }) do
+            onKeyDownScript(mFrame, passKey)
+            Assert(mFrame:GetPropagateKeyboardInput() == true,
+                string.format("Phase 6: Movement/outside key %s propagates through mainFrame", passKey))
+        end
+
+        local propCalls = {}
+        local origSetProp = mFrame.SetPropagateKeyboardInput
+        mFrame.SetPropagateKeyboardInput = function(s, val)
+            table.insert(propCalls, val and true or false)
+            return origSetProp(s, val)
+        end
+        onKeyDownScript(mFrame, "DOWN")
+        local onKeyUpScript = mFrame:GetScript("OnKeyUp")
+        Assert(onKeyUpScript ~= nil, "Phase 6: mainFrame has OnKeyUp script")
+        if onKeyUpScript then onKeyUpScript(mFrame, "DOWN") end
+        mFrame.SetPropagateKeyboardInput = origSetProp
+        Assert(#propCalls >= 2 and propCalls[1] == false and mFrame:GetPropagateKeyboardInput() == true,
+            "Phase 6: Handled navigation key consumes keystroke then restores propagation")
+
+        local prevPropCombat = InCombatLockdown
+        local combatPropCalled = false
+        mFrame.SetPropagateKeyboardInput = function(s, val)
+            combatPropCalled = true
+            return origSetProp(s, val)
+        end
+        InCombatLockdown = function() return true end
+        onKeyDownScript(mFrame, "W")
+        InCombatLockdown = prevPropCombat
+        mFrame.SetPropagateKeyboardInput = origSetProp
+        Assert(combatPropCalled == false and mFrame:GetPropagateKeyboardInput() == true,
+            "Phase 6: Combat lockdown skips SetPropagateKeyboardInput while keeping propagation true")
+
         -- 7g. ForeverAltsCloseEscapeBtn closes active popup or mainFrame
         mFrame:Show()
         local escapeBtn = _G["ForeverAltsCloseEscapeBtn"]
@@ -2221,6 +2258,28 @@ function ForeverAlts:RunSelfTest()
     Assert(sortedRot[1].name == "CoreCapped", "Rotation sort: 1st is CoreCapped")
     Assert(sortedRot[4].name == "TargetHit", "Rotation sort: 4th (above bank) is TargetHit")
     Assert(sortedRot[5].name == "BankMule", "Rotation sort: 5th (last) is BankMule")
+
+    -- 19c-2. 0%-rested CORE alt must NOT outrank rested alts or enter Next Alts priority
+    local prevPriorityDB = ForeverAltsDB
+    ForeverAltsDB = {
+        settings = { foreverMode = true, wellRestedRank = 0 },
+        characters = {
+            ["CoreZero"]     = { name = "CoreZero",     level = 12, maxXP = 10100, restedXP = 4,   lastUpdate = 1000000, tier = "CORE",       isResting = true },
+            ["LowAltRested"] = { name = "LowAltRested", level = 4,  maxXP = 2100,  restedXP = 300, lastUpdate = 1000000, tier = "UNASSIGNED", isResting = true },
+            ["CoreRested"]   = { name = "CoreRested",   level = 4,  maxXP = 2100,  restedXP = 300, lastUpdate = 1000000, tier = "CORE",       isResting = true },
+        },
+    }
+    local sCoreZero = self:CalculateRotationScore(ForeverAltsDB.characters["CoreZero"], 1000000)
+    local sLowRested = self:CalculateRotationScore(ForeverAltsDB.characters["LowAltRested"], 1000000)
+    local sCoreRested = self:CalculateRotationScore(ForeverAltsDB.characters["CoreRested"], 1000000)
+    Assert(sLowRested > sCoreZero,
+        "Rotation: Rested alt outscores 0%-rested CORE alt (" .. tostring(sLowRested) .. " > " .. tostring(sCoreZero) .. ")")
+    Assert(sCoreRested > sLowRested,
+        "Rotation: CORE alt with >=5% rested keeps proportional boost over equal-rested UNASSIGNED alt")
+    local prioNoZero = self:GetNextAltsPriority(1000000)
+    Assert(#prioNoZero == 2 and prioNoZero[1].char.name == "CoreRested" and prioNoZero[2].char.name == "LowAltRested",
+        "Rotation: GetNextAltsPriority skips 0%-rested CORE alt and ranks CoreRested then LowAltRested")
+    ForeverAltsDB = prevPriorityDB; ForeverAltsDB = ForeverAltsDB
 
     -- 19d. FormatDateSafe resilience
     Assert(self:FormatDateSafe(0) == "Unknown", "FormatDateSafe: 0 returns Unknown")

@@ -2275,6 +2275,21 @@ function ForeverAlts:ShowRestedTooltip(ownerOrChar, maybeChar)
     GameTooltip:Show()
 end
 
+local function SetFramePropagateKeyboard(target, propagate)
+    if not target or not target.SetPropagateKeyboardInput then return end
+    if InCombatLockdown and InCombatLockdown() then return end
+    pcall(target.SetPropagateKeyboardInput, target, propagate and true or false)
+end
+
+local function ConsumeKeyAndRestore(target)
+    SetFramePropagateKeyboard(target, false)
+    if C_Timer and C_Timer.After then
+        C_Timer.After(0, function()
+            SetFramePropagateKeyboard(target, true)
+        end)
+    end
+end
+
 -- ============================================================================
 -- Modern v2 Main Frame Construction (Design System v2: 1440x800)
 -- ============================================================================
@@ -2341,6 +2356,7 @@ function ForeverAlts:CreateModernMainFrame()
             for _, pName in ipairs(popups) do
                 local popup = _G[pName]
                 if popup and popup:IsShown() then
+                    ConsumeKeyAndRestore(self)
                     popup:Hide()
                     return
                 end
@@ -2348,6 +2364,7 @@ function ForeverAlts:CreateModernMainFrame()
             if self.searchBox and self.searchBox:HasFocus() then
                 local text = self.searchBox:GetText()
                 if text and text ~= "" then
+                    ConsumeKeyAndRestore(self)
                     self.searchBox:SetText("")
                     self.searchBox:ClearFocus()
                     if ForeverAlts.SetFilter then ForeverAlts:SetFilter("") end
@@ -2358,38 +2375,48 @@ function ForeverAlts:CreateModernMainFrame()
             if self.promptBox and self.promptBox:HasFocus() then
                 local text = self.promptBox:GetText()
                 if text and text ~= "" then
+                    ConsumeKeyAndRestore(self)
                     self.promptBox:SetText("")
                     self.promptBox:ClearFocus()
                     return
                 end
                 self.promptBox:ClearFocus()
             end
-            if self.SetPropagateKeyboardInput then
-                self:SetPropagateKeyboardInput(false)
-            end
+            ConsumeKeyAndRestore(self)
             ForeverAlts:Toggle(false)
             return
         end
 
         if (self.searchBox and self.searchBox:HasFocus())
             or (self.promptBox and self.promptBox:HasFocus()) then
+            SetFramePropagateKeyboard(self, true)
             return
         end
 
         if key == "UP" or key == "DOWN" then
+            ConsumeKeyAndRestore(self)
             ForeverAlts:NavigateSelection(key == "UP" and -1 or 1)
         elseif key == "ENTER" then
             local char = ForeverAlts:GetSelectedOrCurChar()
-            if char then
-                if ForeverAlts:IsCompact() then
-                    ForeverAlts:ShowDossierPopup(char)
-                else
+            if char and ForeverAlts:IsCompact() then
+                ConsumeKeyAndRestore(self)
+                ForeverAlts:ShowDossierPopup(char)
+            else
+                SetFramePropagateKeyboard(self, true)
+                if char then
                     ForeverAlts:UpdateDetailPanel(char)
                     ForeverAlts:Render()
                 end
             end
+        else
+            SetFramePropagateKeyboard(self, true)
         end
     end)
+
+    frame:SetScript("OnKeyUp", function(self)
+        SetFramePropagateKeyboard(self, true)
+    end)
+    SetFramePropagateKeyboard(frame, true)
 
     frame:SetBackdrop({
         bgFile = "Interface\\Buttons\\WHITE8X8",
@@ -4465,10 +4492,12 @@ function ForeverAlts:CreateModernMainFrame()
     frame.rowFrames = rowFrames
 
     frame:SetScript("OnShow", function(self)
+        SetFramePropagateKeyboard(self, true)
         ForeverAlts:ApplyLayoutSize()
         ForeverAlts:Render()
     end)
     frame:SetScript("OnHide", function(self)
+        SetFramePropagateKeyboard(self, true)
         if frame.searchBox then
             frame.searchBox:ClearFocus()
         end

@@ -92,7 +92,12 @@ local function CreateDummyFrame(frameType, name, parent, template)
     function frame:ClearAllPoints(...) end
     function frame:SetAllPoints(...) end
     function frame:GetPoint(...) return "CENTER", nil, "CENTER", 0, 0 end
-    function frame:SetPropagateKeyboardInput(...) end
+    function frame:SetPropagateKeyboardInput(val)
+        self.propagateKeyboardInput = val and true or false
+    end
+    function frame:GetPropagateKeyboardInput()
+        return self.propagateKeyboardInput == true
+    end
     function frame:EnableKeyboard(...) end
     function frame:SetSwipeTexture(...) end
     function frame:SetSwipeColor(...) end
@@ -533,7 +538,7 @@ C_AddOns = C_AddOns or {
 }
 IsAddOnLoaded = IsAddOnLoaded or function(name) return false, true end
 GetAddOnMetadata = GetAddOnMetadata or function(addon, field)
-    if field == "Version" then return "1.6.0" end
+    if field == "Version" then return "1.6.1" end
     return nil
 end
 if C_AddOns and not C_AddOns.GetAddOnMetadata then

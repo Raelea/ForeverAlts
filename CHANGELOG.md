@@ -5,6 +5,12 @@ All notable changes to **ForeverAlts** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.1] - 2026-12-17
+
+### Fixed
+- **Keyboard Pass-Through While Window Open**: Enabled `SetPropagateKeyboardInput(true)` by default on `ForeverAltsMainFrame` (and in `OnShow`, `OnHide`, `OnKeyUp`, focused edit boxes, and unhandled keys) so movement (`W`/`A`/`S`/`D`, `Space`) and outside keybinds work normally while ForeverAlts is open. Handled `ESCAPE`, `UP`/`DOWN`, and compact-mode `ENTER` keys are still consumed cleanly outside `InCombatLockdown()`.
+- **0%-Rested `CORE` Alts Recommended in Next Session**: Replaced the unconditional flat `+25,000` `CORE` bonus in `CalculateRotationScore()` with rested-cap-progress urgency (`capProgress * 100,000`) plus a proportional `+15%` `CORE` boost applied only once an alt has `>= 5%` rested XP, and filtered `< 1%` rested alts out of `GetNextAltsPriority()` so `0%`-rested `CORE` characters never jump ahead of rested alts.
+
 ## [1.6.0] - 2026-12-17
 
 Thanks to **`@matthewhively`** ([GitHub #2](https://github.com/nasroht/ForeverAlts/issues/2)) and **`@wolrac`** (CurseForge) for the bug reports and feature requests included in this release!

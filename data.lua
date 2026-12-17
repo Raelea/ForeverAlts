@@ -32,21 +32,29 @@ end
 -- ----------------------------------------------------------------------------
 local addonVersion = (C_AddOns and C_AddOns.GetAddOnMetadata and (C_AddOns.GetAddOnMetadata("ForeverAlts", "Version") or C_AddOns.GetAddOnMetadata("clialts", "Version") or C_AddOns.GetAddOnMetadata(addonName or "ForeverAlts", "Version")))
     or (GetAddOnMetadata and (GetAddOnMetadata("ForeverAlts", "Version") or GetAddOnMetadata("clialts", "Version") or GetAddOnMetadata(addonName or "ForeverAlts", "Version")))
-    or "1.6.0"
+    or "1.6.1"
 ForeverAlts.VERSION = addonVersion
 ForeverAlts = CLIAlts
 
 function ForeverAlts:PrintVersion()
-    local ver = tostring(self.VERSION or "1.6.0")
+    local ver = tostring(self.VERSION or "1.6.1")
     self:Print(string.format("ForeverAlts Version: |cff00ff66v%s|r (CurseForge Project #1747176)", ver))
     return ver
 end
 ForeverAlts.WHATS_NEW_MAX_VERSIONS = 4
 ForeverAlts.WHATS_NEW = {
-    version = "1.6.0",
-    title = "What's New in ForeverAlts v1.6.0",
+    version = "1.6.1",
+    title = "What's New in ForeverAlts v1.6.1",
     maxVersions = 4,
     versions = {
+        {
+            version = "1.6.1",
+            date = "2026-12-17",
+            highlights = {
+                "Keyboard Pass-Through & Combat Safety: Movement keys (WASD/Space) and outside keybinds are no longer blocked while ForeverAlts is open; only ESC, UP/DOWN, and compact ENTER are consumed outside combat.",
+                "Smarter Next-Alt Rotation Priority: 0%-rested CORE alts no longer outrank alts with banked rested XP. Accruing alts now rank by rested-cap urgency with a proportional +15% CORE boost once >= 5% rested.",
+            },
+        },
         {
             version = "1.6.0",
             date = "2026-12-17",
@@ -149,7 +157,7 @@ function ForeverAlts:GetWhatsNewVersions(maxVersions)
 
     if type(info.highlights) == "table" and #info.highlights > 0 then
         table.insert(result, {
-            version = tostring(info.version or self.VERSION or "1.5.2"),
+            version = tostring(info.version or self.VERSION or "1.6.1"),
             highlights = info.highlights,
         })
     end
@@ -4606,16 +4614,24 @@ function ForeverAlts:CalculateRotationScore(char, nowOverride, precalcRested, pr
     end
     local isCapped = rested and rested.isFull
     local isCore = (char.tier == "CORE")
-    local coreBonus = isCore and 25000 or 0
 
     if isCapped then
         -- Capped characters: score 1,000,000 + wasted XP + core bonus
+        local coreBonus = isCore and 25000 or 0
         return 1000000 + (wastedXP or 0) + coreBonus
     else
-        -- Accruing characters: score usable XP + (percent * 50) + core bonus
+        -- Accruing characters: score by rested-cap urgency + capped XP tiebreaker;
+        -- CORE gets a proportional +15% boost only once >= 5% rested so 0%-rested alts don't jump the queue.
         local curRested = (rested and rested.currentRested) or 0
         local pct = (rested and rested.percent) or 0
-        return curRested + (pct * 50) + coreBonus
+        local maxPct = (rested and rested.maxPercent) or 150
+        if maxPct <= 0 then maxPct = 150 end
+        local capProgress = math.min(1, math.max(0, pct / maxPct))
+        local baseScore = (capProgress * 100000) + (math.min(curRested, 50000) * 0.25)
+        if isCore and pct >= 5 then
+            baseScore = baseScore * 1.15
+        end
+        return baseScore
     end
 end
 
@@ -4644,42 +4660,47 @@ function ForeverAlts:GetNextAltsPriority(nowOverride, charListOverride)
 
                 local score = self:CalculateRotationScore(char, nowOverride, rested, wastedXP)
 
-                local reason
-                if isCapped then
-                    if wastedXP and wastedXP > 0 then
-                        reason = string.format("%d%% CAPPED* (+%s XP waste)", maxPercent, self:FormatNumber(wastedXP))
+                if isCapped or curPercent >= 1 then
+                    local reason
+                    if isCapped then
+                        if wastedXP and wastedXP > 0 then
+                            reason = string.format("%d%% CAPPED* (+%s XP waste)", maxPercent, self:FormatNumber(wastedXP))
+                        else
+                            reason = string.format("%d%% CAPPED* (Ready to play!)", maxPercent)
+                        end
                     else
-                        reason = string.format("%d%% CAPPED* (Ready to play!)", maxPercent)
+                        reason = string.format("%d%% Rested (~%s XP, caps in %s)", curPercent, self:FormatNumber(usableXP), timeLeftStr)
                     end
-                else
-                    reason = string.format("%d%% Rested (~%s XP, caps in %s)", curPercent, self:FormatNumber(usableXP), timeLeftStr)
-                end
 
-                local tierTag = ""
-                if isForever and char.tier then
-                    tierTag = (char.tier == "CORE" and "[CORE]") or (char.tier == "RESERVE" and "[ALT]") or ""
-                end
+                    local tierTag = ""
+                    if isForever and char.tier then
+                        tierTag = (char.tier == "CORE" and "[CORE]") or (char.tier == "RESERVE" and "[ALT]") or ""
+                    end
 
-                table.insert(scored, {
-                    char = char,
-                    score = score,
-                    isCapped = isCapped,
-                    wastedXP = wastedXP or 0,
-                    wastedSec = wastedSec or 0,
-                    timeStr = timeStr,
-                    usableXP = usableXP,
-                    percent = curPercent,
-                    maxPercent = maxPercent,
-                    reason = reason,
-                    tierTag = tierTag,
-                    targetLevel = tgt,
-                })
+                    table.insert(scored, {
+                        char = char,
+                        score = score,
+                        isCapped = isCapped,
+                        wastedXP = wastedXP or 0,
+                        wastedSec = wastedSec or 0,
+                        timeStr = timeStr,
+                        usableXP = usableXP,
+                        percent = curPercent,
+                        maxPercent = maxPercent,
+                        reason = reason,
+                        tierTag = tierTag,
+                        targetLevel = tgt,
+                    })
+                end
             end
         end
     end
 
     table.sort(scored, function(a, b)
-        return a.score > b.score
+        if a.score ~= b.score then
+            return a.score > b.score
+        end
+        return (a.char and a.char.name or "") < (b.char and b.char.name or "")
     end)
 
     return scored
