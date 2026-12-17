@@ -32,21 +32,29 @@ end
 -- ----------------------------------------------------------------------------
 local addonVersion = (C_AddOns and C_AddOns.GetAddOnMetadata and (C_AddOns.GetAddOnMetadata("ForeverAlts", "Version") or C_AddOns.GetAddOnMetadata("clialts", "Version") or C_AddOns.GetAddOnMetadata(addonName or "ForeverAlts", "Version")))
     or (GetAddOnMetadata and (GetAddOnMetadata("ForeverAlts", "Version") or GetAddOnMetadata("clialts", "Version") or GetAddOnMetadata(addonName or "ForeverAlts", "Version")))
-    or "1.7.1"
+    or "1.7.2"
 ForeverAlts.VERSION = addonVersion
 ForeverAlts = CLIAlts
 
 function ForeverAlts:PrintVersion()
-    local ver = tostring(self.VERSION or "1.7.1")
+    local ver = tostring(self.VERSION or "1.7.2")
     self:Print(string.format("ForeverAlts Version: |cff00ff66v%s|r (CurseForge Project #1747176)", ver))
     return ver
 end
 ForeverAlts.WHATS_NEW_MAX_VERSIONS = 4
 ForeverAlts.WHATS_NEW = {
-    version = "1.7.1",
-    title = "What's New in ForeverAlts v1.7.1",
+    version = "1.7.2",
+    title = "What's New in ForeverAlts v1.7.2",
     maxVersions = 4,
     versions = {
+        {
+            version = "1.7.2",
+            date = "2026-12-17",
+            highlights = {
+                "Auto-Fill Recipient Cycling: Clicking [ AUTO-FILL ] (or running /fillmail) repeatedly now clears the previously auto-filled attachments back to your bags and cycles cleanly to the next ready alt recipient (e.g. Nascana -> Nashew -> wrap around), displaying a [n/total] indicator in chat.",
+                "Manual Mail & Partial-Stack Safety: Shift+Click cycles including held partial gathering stacks, automatic post-send timers never overwrite loaded attachments, and manually edited recipient names are protected from accidental clearing.",
+            },
+        },
         {
             version = "1.7.1",
             date = "2026-12-17",
@@ -174,7 +182,7 @@ function ForeverAlts:GetWhatsNewVersions(maxVersions)
 
     if type(info.highlights) == "table" and #info.highlights > 0 then
         table.insert(result, {
-            version = tostring(info.version or self.VERSION or "1.7.1"),
+            version = tostring(info.version or self.VERSION or "1.7.2"),
             highlights = info.highlights,
         })
     end

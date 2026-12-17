@@ -5,6 +5,14 @@ All notable changes to **ForeverAlts** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.2] - 2026-12-17
+
+### Added
+- **Auto-Fill Recipient Cycling**: Clicking `[ AUTO-FILL ]` or running `/fillmail` repeatedly before sending now clears the previously auto-filled attachments back into bags (`ClearSendMailAttachments`) and advances to the next alt in the mail queue with a `[n/total]` progress message (`ui.lua`, `core.lua`, `data.lua`).
+  - Added `allowCycle` and `activeMailAutoFillRecipient` tracking so explicit user clicks cycle cleanly while automatic `MAIL_SEND_SUCCESS` timers keep `allowCycle = false` and refuse to overwrite loaded mail.
+  - Protects manually edited recipients (refusing to clear if the `To:` field no longer matches `activeMailAutoFillRecipient`) and never mixes items across recipients.
+  - Added block `46i` unit tests in `tests/selftest.lua` covering simulated multi-alt cycling, live attachment clearing without mixing, `allowCycle = false` safety, and manual-recipient protection; added `ClearSendMail` to `.luacheckrc` and `tests/stub.lua`.
+
 ## [1.7.1] - 2026-12-17
 
 ### Fixed

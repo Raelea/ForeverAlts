@@ -540,7 +540,7 @@ C_AddOns = C_AddOns or {
 }
 IsAddOnLoaded = IsAddOnLoaded or function(name) return false, true end
 GetAddOnMetadata = GetAddOnMetadata or function(addon, field)
-    if field == "Version" then return "1.7.1" end
+    if field == "Version" then return "1.7.2" end
     return nil
 end
 if C_AddOns and not C_AddOns.GetAddOnMetadata then
