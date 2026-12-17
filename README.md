@@ -90,7 +90,9 @@ ForeverAlts provides a focused, retro-terminal dashboard with 9 dedicated views 
    - **Next Session / Play Next Cards**: Instant recommendations highlighting who to play next based on rested XP waste, current rested bonus, and time to cap.
    - **Dual Circular Gauges**: At-a-glance circular meters showing current level XP progress (`% of lvl`) and rested XP (`% of level` with precise decimal display and progress toward cap).
    - **Details Subline**: Accrual telemetry (`+... XP/h (Inn)` or `Wild · 4x in Inn`) and countdown time to cap.
-   - **Urgency Highlights**: Capped and XP-wasting alts are highlighted with warning indicators so you never miss banked rested gains.
+   - **Urgency & 30s Login Nudges**: Capped and XP-wasting alts stand out with warning borders, while compact row tags show **`[CITY]`/`[INN]`/`[WILD!]`** parking status, **`[Xm READY]`/`[Moon READY]`** cooldowns, **`[MAIL]`** expiry timers (including outgoing sent mail), and **Profession Cap / Legacy Point** proximity warnings.
+   - **Bank Alt Mute & Hide Toggle**: Bank Alts display a muted `---` rested circle (never drawing focus as capped), and you can hide any alt with the **`Show Hidden / Hide Hidden`** toggle button.
+   - **Ruleset Isolation**: Mail Routing and Legacy Points are isolated per Ruleset (`Normal`, `PvP`, `RP`, `Hardcore`, and `Self-Found`), with an Overview Ruleset filter when multiple rulesets exist.
    - **Liquid Wealth**: Coin display with colored gold, silver, and copper tokens.
 
 2. **Forever Route (`/falts 2`)**:
@@ -180,6 +182,9 @@ You can type commands into the in-game chat (`/falts`, `/foreveralts`, or `/fa` 
 | `/falts selftest` | Run complete unit test assertions suite |
 | `/falts version` | Print installed ForeverAlts version and CurseForge project ID |
 | `/falts whatsnew [on\|off]` | Open the What's New update popup or toggle update popups |
+| `/falts hide <alt>` / `unhide` | Hide or unhide an alt from Overview & Next Session recommendations |
+| `/falts hidden [show\|hide]` | Toggle displaying hidden alts in Overview |
+| `/falts ruleset <alt\|filter> <mode>` | Set an alt's Ruleset/Self-Found mode or filter Overview by Ruleset |
 | `/falts help` | Open the in-game Quick Guide manual |
 
 *(Note: `/falts`, `/foreveralts`, and `/forever` are always registered; `/fa` automatically yields if ForeverAuras is installed. Legacy aliases `/clialts` and `/ca` remain fully supported. Right-click any character row in the dashboard to open the quick context menu to adjust individual Well Rested perk ranks, delete records, or inspect full alt details).*

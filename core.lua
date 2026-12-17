@@ -492,6 +492,12 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
         end
 
     elseif event == "MAIL_SHOW" then
+        if not ForeverAlts._sendMailHooked and hooksecurefunc and SendMail then
+            ForeverAlts._sendMailHooked = true
+            hooksecurefunc("SendMail", function(recipient)
+                ForeverAlts.lastMailSendTarget = recipient
+            end)
+        end
         ForeverAlts:ScanMailInbox()
         ForeverAlts:RequestRender()
         if ForeverAlts.InitMailAutoFillButton then ForeverAlts:InitMailAutoFillButton() end
@@ -509,7 +515,15 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
         ForeverAlts:RequestRender()
 
     elseif event == "MAIL_SEND_SUCCESS" or event == "MAIL_SUCCESS" then
+        local sentTarget = (ForeverAlts.activeTopUpDraft and ForeverAlts.activeTopUpDraft.name)
+            or ForeverAlts.lastMailSendTarget
+            or (SendMailNameEditBox and SendMailNameEditBox.GetText and SendMailNameEditBox:GetText())
+        ForeverAlts.lastMailSendTarget = nil
         local wasTopUp = ForeverAlts.ConfirmSentGoldTopUp and ForeverAlts:ConfirmSentGoldTopUp()
+        if sentTarget and sentTarget ~= "" and ForeverAlts.RecordOutgoingMailToAlt then
+            ForeverAlts:RecordOutgoingMailToAlt(sentTarget, 1)
+            ForeverAlts:RequestRender()
+        end
         local nowT = (GetTime and GetTime()) or 0
         if wasTopUp then
             ForeverAlts._lastTopUpSendTime = nowT
@@ -954,6 +968,61 @@ local function SlashHandler(msg)
 
     elseif cmd == "perf" then
         ForeverAlts:PrintPerf()
+
+    elseif cmd == "rulesetdebug" or cmd == "debugruleset" then
+        if ForeverAlts.PrintRulesetDebug then
+            ForeverAlts:PrintRulesetDebug()
+        end
+
+    elseif cmd == "hide" or cmd == "unhide" then
+        local tgtName = (arg and arg ~= "") and arg or nil
+        local wantHide = (cmd == "hide")
+        if not tgtName then
+            ForeverAlts:Print(string.format("Usage: |cff00ff66/falts %s <alt>|r", cmd))
+        else
+            local ok, isNowHidden, char = ForeverAlts:SetCharacterHidden(tgtName, wantHide)
+            if ok and char then
+                local cName = ForeverAlts:ColorizePlayerName(char.name or tgtName, char.classFile)
+                ForeverAlts:Print(string.format("%s is now %s Overview.", cName, isNowHidden and "|cffffb547hidden from|r" or "|cff55e39ashown in|r"))
+                ForeverAlts:RequestRender()
+            else
+                ForeverAlts:Print(string.format("|cffff4444Could not find character '%s'.|r", tgtName))
+            end
+        end
+
+    elseif cmd == "hidden" then
+        local sub = (arg or ""):lower()
+        local newVal
+        if sub == "show" or sub == "on" then
+            newVal = ForeverAlts:SetShowHiddenAlts(true)
+        elseif sub == "hide" or sub == "off" then
+            newVal = ForeverAlts:SetShowHiddenAlts(false)
+        else
+            newVal = ForeverAlts:ToggleShowHiddenAlts()
+        end
+        ForeverAlts:Print(string.format("Hidden alts in Overview: %s (%d hidden).", newVal and "|cff55e39aSHOWN|r" or "|cffffb547HIDDEN|r", ForeverAlts:GetHiddenAltsCount()))
+        ForeverAlts:RequestRender()
+
+    elseif cmd == "ruleset" then
+        local rArg1, rArg2 = (arg or ""):match("^(%S+)%s*(.*)$")
+        if not rArg1 or rArg1 == "" then
+            local curRs, curSF = ForeverAlts:GetCharacterRuleset()
+            ForeverAlts:Print(string.format("Active Ruleset: |cff57d6e8%s|r%s. Usage: |cff00ff66/falts ruleset <alt> <normal|pvp|rp|rppvp|hc|sf|auto>|r or |cff00ff66/falts ruleset filter <all|normal|...>|r",
+                curRs, curSF and " (Self-Found)" or ""))
+        elseif rArg1:lower() == "filter" then
+            local fVal = (rArg2 and rArg2 ~= "") and ForeverAlts:SetOverviewRulesetFilter(rArg2) or ForeverAlts:CycleOverviewRulesetFilter()
+            ForeverAlts:Print(string.format("Overview Ruleset filter set to: |cff57d6e8%s|r", fVal))
+            ForeverAlts:RequestRender()
+        else
+            local modeStr = (rArg2 and rArg2 ~= "") and rArg2 or "auto"
+            local ok, res = ForeverAlts:SetCharacterRuleset(rArg1, modeStr)
+            if ok then
+                ForeverAlts:Print(string.format("Updated ruleset for %s -> |cff57d6e8%s|r", rArg1, tostring(res)))
+                ForeverAlts:RequestRender()
+            else
+                ForeverAlts:Print("Usage: |cff00ff66/falts ruleset <alt> <normal|pvp|rp|rppvp|hc|sf|auto>|r")
+            end
+        end
 
     elseif cmd == "selftest" or cmd == "test" then
         if InCombatLockdown and InCombatLockdown() then

@@ -194,6 +194,7 @@ globals = {
     "ContainerFrameCombinedBagsCloseButton",
     "BagItemAutoSortButton",
     "SendMailFrame",
+    "SendMail",
     "SendMailNameEditBox",
     "SendMailSubjectEditBox",
     "SendMailMailButton",

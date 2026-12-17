@@ -32,21 +32,31 @@ end
 -- ----------------------------------------------------------------------------
 local addonVersion = (C_AddOns and C_AddOns.GetAddOnMetadata and (C_AddOns.GetAddOnMetadata("ForeverAlts", "Version") or C_AddOns.GetAddOnMetadata("clialts", "Version") or C_AddOns.GetAddOnMetadata(addonName or "ForeverAlts", "Version")))
     or (GetAddOnMetadata and (GetAddOnMetadata("ForeverAlts", "Version") or GetAddOnMetadata("clialts", "Version") or GetAddOnMetadata(addonName or "ForeverAlts", "Version")))
-    or "1.5.2"
+    or "1.6.0"
 ForeverAlts.VERSION = addonVersion
 ForeverAlts = CLIAlts
 
 function ForeverAlts:PrintVersion()
-    local ver = tostring(self.VERSION or "1.5.2")
+    local ver = tostring(self.VERSION or "1.6.0")
     self:Print(string.format("ForeverAlts Version: |cff00ff66v%s|r (CurseForge Project #1747176)", ver))
     return ver
 end
 ForeverAlts.WHATS_NEW_MAX_VERSIONS = 4
 ForeverAlts.WHATS_NEW = {
-    version = "1.5.2",
-    title = "What's New in ForeverAlts v1.5.2",
+    version = "1.6.0",
+    title = "What's New in ForeverAlts v1.6.0",
     maxVersions = 4,
     versions = {
+        {
+            version = "1.6.0",
+            date = "2026-12-17",
+            highlights = {
+                "Thanks to @matthewhively (GitHub #2) & @wolrac (CurseForge) for the feedback included in this release!",
+                "Overview 30s Login Nudges: Each row now displays [CITY] / [INN] / [WILD!] parking sanity flags, [Xm READY] / [Moon READY] passive gold cooldowns, [MAIL] 30-day expiry countdowns (including sent-mail tracking), and Profession Cap / Legacy Point proximity warnings.",
+                "Hide Alts & Bank Alt Rested Mute (@matthewhively, #2): Right-click or click Hide to hide any alt from Overview & Next Session with a Show/Hide Hidden toggle button (/falts hide, /falts hidden). Bank Alts now display a muted rested circle so they never look capped.",
+                "Ruleset Isolation (@wolrac): Mail Routing and Legacy Points (LP) are strictly separated by Ruleset (Normal, PvP, RP, Hardcore) with Self-Found mail blocking and an Overview Ruleset filter (/falts ruleset).",
+            },
+        },
         {
             version = "1.5.2",
             date = "2026-12-17",
@@ -231,6 +241,184 @@ function ForeverAlts:IsForeverClient()
         return true
     end
     return false
+end
+
+function ForeverAlts:DetectCurrentRuleset()
+    local cgr = rawget(_G, "C_GameRules")
+    local enumTbl = rawget(_G, "Enum")
+    local rules = enumTbl and enumTbl.GameRule
+    if not (cgr and cgr.IsGameRuleActive and rules) then
+        return nil, false
+    end
+
+    local isSF = false
+    if rules.SelfFoundRuleset then
+        local ok, active = pcall(cgr.IsGameRuleActive, rules.SelfFoundRuleset)
+        if ok and active then isSF = true end
+    elseif rules.HardcoreSelfFound then
+        local ok, active = pcall(cgr.IsGameRuleActive, rules.HardcoreSelfFound)
+        if ok and active then isSF = true end
+    end
+
+    if rules.HardcoreRuleset then
+        local ok, active = pcall(cgr.IsGameRuleActive, rules.HardcoreRuleset)
+        if ok and active then
+            return "HARDCORE", isSF
+        end
+    end
+
+    local isRP, isPvP = false, false
+    if rules.RPRuleset then
+        local ok, active = pcall(cgr.IsGameRuleActive, rules.RPRuleset)
+        if ok and active then isRP = true end
+    end
+    if rules.PvPRuleset then
+        local ok, active = pcall(cgr.IsGameRuleActive, rules.PvPRuleset)
+        if ok and active then isPvP = true end
+    end
+
+    if isRP and isPvP then return "RPPVP", isSF end
+    if isRP then return "RP", isSF end
+    if isPvP then return "PVP", isSF end
+    return "NORMAL", isSF
+end
+
+function ForeverAlts:PrintRulesetDebug()
+    local detected, isSF = self:DetectCurrentRuleset()
+    local realm = (GetRealmName and GetRealmName())
+    local unitGuidFn = rawget(_G, "UnitGUID")
+    local guid = unitGuidFn and unitGuidFn("player") or "nil"
+    local cgr = rawget(_G, "C_GameRules")
+    local enumTbl = rawget(_G, "Enum")
+    local rules = enumTbl and enumTbl.GameRule
+
+    self:Print(string.format("|cff57d6e8[Ruleset Debug]|r DetectCurrentRuleset() = |cffffd700%s|r, isSelfFound = |cffffd700%s|r",
+        tostring(detected), tostring(isSF)))
+    self:Print(string.format("  GetRealmName() = %q | UnitGUID('player') = %s", tostring(realm), tostring(guid)))
+    self:Print(string.format("  C_GameRules = %s | IsGameRuleActive = %s | Enum.GameRule = %s",
+        tostring(cgr ~= nil), tostring(cgr and cgr.IsGameRuleActive ~= nil), tostring(rules ~= nil)))
+
+    if cgr and cgr.IsGameRuleActive and type(rules) == "table" then
+        local activeList = {}
+        local allKeys = {}
+        for k in pairs(rules) do
+            table.insert(allKeys, tostring(k))
+        end
+        table.sort(allKeys)
+        for _, k in ipairs(allKeys) do
+            local val = rules[k]
+            local ok, res = pcall(cgr.IsGameRuleActive, val)
+            if ok and res then
+                table.insert(activeList, string.format("%s (%s)", k, tostring(val)))
+            end
+        end
+        self:Print(string.format("  Enum.GameRule keys (%d): active = [%s]",
+            #allKeys, (#activeList > 0) and table.concat(activeList, ", ") or "none"))
+    end
+end
+
+function ForeverAlts:NormalizeRuleset(val)
+    if type(val) ~= "string" then return nil end
+    local clean = val:upper():gsub("[%s%-%_]+", "")
+    if clean == "NORMAL" or clean == "NORM" or clean == "PVE" then return "NORMAL" end
+    if clean == "PVP" then return "PVP" end
+    if clean == "RP" then return "RP" end
+    if clean == "RPPVP" then return "RPPVP" end
+    if clean == "HARDCORE" or clean == "HC" then return "HARDCORE" end
+    return nil
+end
+
+function ForeverAlts:GetCharacterRuleset(char)
+    if not char then
+        local liveRs, liveSF = self:DetectCurrentRuleset()
+        return liveRs or "NORMAL", (liveSF == true)
+    end
+    local rs = self:NormalizeRuleset(char.rulesetOverride or char.ruleset) or "NORMAL"
+    local isSF
+    if char.selfFoundOverride ~= nil then
+        isSF = (char.selfFoundOverride == true)
+    else
+        isSF = (char.isSelfFound == true)
+    end
+    return rs, isSF
+end
+
+function ForeverAlts:SetCharacterRuleset(charOrName, rulesetStr)
+    local char = self.ResolveCharacter and self:ResolveCharacter(charOrName)
+    if not char or type(rulesetStr) ~= "string" then return false end
+    local clean = rulesetStr:lower():match("^%s*(.-)%s*$")
+    if clean == "auto" or clean == "reset" or clean == "clear" then
+        char.rulesetOverride = nil
+        char.selfFoundOverride = nil
+        return true, "AUTO"
+    elseif clean == "sf" or clean == "selffound" or clean == "self-found" then
+        char.selfFoundOverride = not (char.selfFoundOverride ~= nil and char.selfFoundOverride or char.isSelfFound)
+        char.isSelfFound = char.selfFoundOverride
+        return true, char.selfFoundOverride and "SELF-FOUND" or "NON-SF"
+    end
+    local norm = self:NormalizeRuleset(clean)
+    if not norm then return false end
+    char.rulesetOverride = norm
+    char.ruleset = norm
+    return true, norm
+end
+
+function ForeverAlts:GetActiveRulesets()
+    local seen = {}
+    if ForeverAltsDB and ForeverAltsDB.characters then
+        for _, c in pairs(ForeverAltsDB.characters) do
+            if type(c) == "table" then
+                local rs = self:GetCharacterRuleset(c)
+                seen[rs] = true
+            end
+        end
+    end
+    local ordered = {}
+    for _, key in ipairs({ "NORMAL", "PVP", "RP", "RPPVP", "HARDCORE" }) do
+        if seen[key] then
+            table.insert(ordered, key)
+        end
+    end
+    return ordered
+end
+
+function ForeverAlts:GetOverviewRulesetFilter()
+    local val = ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.rulesetFilter
+    if not val or val == "" or val:upper() == "ALL" then
+        return "ALL"
+    end
+    return self:NormalizeRuleset(val) or "ALL"
+end
+
+function ForeverAlts:SetOverviewRulesetFilter(val)
+    if not ForeverAltsDB then self:InitDB() end
+    ForeverAltsDB.settings = ForeverAltsDB.settings or {}
+    if not val or val == "" or tostring(val):upper() == "ALL" then
+        ForeverAltsDB.settings.rulesetFilter = "ALL"
+        return "ALL"
+    end
+    local norm = self:NormalizeRuleset(tostring(val)) or "ALL"
+    ForeverAltsDB.settings.rulesetFilter = norm
+    return norm
+end
+
+function ForeverAlts:CycleOverviewRulesetFilter()
+    local list = { "ALL" }
+    for _, rs in ipairs(self:GetActiveRulesets()) do
+        table.insert(list, rs)
+    end
+    if #list <= 1 then
+        return self:SetOverviewRulesetFilter("ALL")
+    end
+    local cur = self:GetOverviewRulesetFilter()
+    local nextVal = "ALL"
+    for i, item in ipairs(list) do
+        if item == cur then
+            nextVal = list[(i % #list) + 1]
+            break
+        end
+    end
+    return self:SetOverviewRulesetFilter(nextVal)
 end
 
 function ForeverAlts:IsRetail()
@@ -571,6 +759,10 @@ function ForeverAlts:InitDB()
     if ForeverAltsDB.settings.altGoldSenderReserveCopper == nil then ForeverAltsDB.settings.altGoldSenderReserveCopper = 10000 end
     if ForeverAltsDB.settings.altGoldTriggerPct == nil then ForeverAltsDB.settings.altGoldTriggerPct = 10 end
     if ForeverAltsDB.settings.showWhatsNewPopup == nil then ForeverAltsDB.settings.showWhatsNewPopup = true end
+    if ForeverAltsDB.settings.trackSentMail == nil then ForeverAltsDB.settings.trackSentMail = true end
+    if ForeverAltsDB.settings.showTickingCooldownsOnOverview == nil then ForeverAltsDB.settings.showTickingCooldownsOnOverview = true end
+    if ForeverAltsDB.settings.showHiddenAlts == nil then ForeverAltsDB.settings.showHiddenAlts = false end
+    if ForeverAltsDB.settings.rulesetFilter == nil then ForeverAltsDB.settings.rulesetFilter = "ALL" end
     if ForeverAltsDB.settings.fontSize == nil or ForeverAltsDB.settings.fontSize == 15 then ForeverAltsDB.settings.fontSize = 18 end
     ForeverAltsDB.settings.legacyUI = nil
     if ForeverAltsDB.settings.foreverMode == false and self:IsForeverClient() then
@@ -1169,10 +1361,73 @@ function ForeverAlts:ScanMailInbox()
                     char.mailCheckedTime = liveMailCheckedTime
                     char.pendingGoldInTransit = livePendingGoldInTransit
                     char.pendingGoldSentAt = livePendingGoldInTransit and liveMailCheckedTime or nil
+                    char.sentMailPendingCount = nil
+                    char.sentMailOldestAt = nil
                 end
             end
         end
     end)
+end
+
+function ForeverAlts:RecordOutgoingMailToAlt(recipientName, itemCount)
+    if not recipientName or recipientName == "" or not ForeverAltsDB or not ForeverAltsDB.characters then
+        return false
+    end
+    if ForeverAltsDB.settings and ForeverAltsDB.settings.trackSentMail == false then
+        return false
+    end
+    local char = self.FindCharacter and self:FindCharacter(recipientName)
+    if not char or not self:IsMailCandidate(char) then
+        return false
+    end
+    local addCount = tonumber(itemCount) or 1
+    if addCount < 1 then addCount = 1 end
+    char.sentMailPendingCount = (tonumber(char.sentMailPendingCount) or 0) + addCount
+    if not char.sentMailOldestAt then
+        char.sentMailOldestAt = time()
+    end
+    return true, char
+end
+
+function ForeverAlts:GetCharacterMailNudge(char, nowOverride)
+    if not char then return nil end
+    local now = nowOverride or time()
+    local best = nil
+
+    if (tonumber(char.mailCount) or 0) > 0 and char.minMailDays and char.mailCheckedTime then
+        local elapsedDays = (now - char.mailCheckedTime) / 86400
+        local daysLeft = char.minMailDays - elapsedDays
+        if daysLeft > 0 then
+            best = {
+                count = tonumber(char.mailCount) or 1,
+                daysLeft = daysLeft,
+                source = "inbox",
+                urgent = (daysLeft <= 5.0),
+                warning = (daysLeft <= 10.0),
+            }
+        end
+    end
+
+    local trackSent = not (ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.trackSentMail == false)
+    if trackSent and (tonumber(char.sentMailPendingCount) or 0) > 0 and char.sentMailOldestAt then
+        local elapsedDays = (now - char.sentMailOldestAt) / 86400
+        local daysLeft = 30.0 - elapsedDays
+        if daysLeft > 0 then
+            if not best or daysLeft < best.daysLeft then
+                best = {
+                    count = (best and best.count or 0) + (tonumber(char.sentMailPendingCount) or 1),
+                    daysLeft = daysLeft,
+                    source = "sent",
+                    urgent = (daysLeft <= 5.0),
+                    warning = (daysLeft <= 10.0),
+                }
+            else
+                best.count = best.count + (tonumber(char.sentMailPendingCount) or 0)
+            end
+        end
+    end
+
+    return best
 end
 
 function ForeverAlts:CollectTradeCooldowns(existing)
@@ -2334,6 +2589,18 @@ function ForeverAlts:CollectCurrentCharacter(isLogout, force, reason)
     local cleanLogout = (isLogout == true)
 
     local now = time()
+    local detRuleset, detSF = self:DetectCurrentRuleset()
+    local savedRuleset = detRuleset or (existing and existing.ruleset) or (cachedCurrentChar and cachedCurrentChar.ruleset)
+    local savedSF
+    if detRuleset ~= nil then
+        savedSF = (detSF == true)
+    elseif existing and existing.isSelfFound ~= nil then
+        savedSF = (existing.isSelfFound == true)
+    elseif cachedCurrentChar and cachedCurrentChar.isSelfFound ~= nil then
+        savedSF = (cachedCurrentChar.isSelfFound == true)
+    else
+        savedSF = false
+    end
 
     local charData = {
         name = fullName,
@@ -2378,6 +2645,14 @@ function ForeverAlts:CollectCurrentCharacter(isLogout, force, reason)
         target_level = (existing and existing.target_level) or (cachedCurrentChar and cachedCurrentChar.target_level),
         wellRestedRank = (existing and existing.wellRestedRank) or (cachedCurrentChar and cachedCurrentChar.wellRestedRank),
         legacyPoints = (existing and existing.legacyPoints) or (cachedCurrentChar and cachedCurrentChar.legacyPoints),
+        ruleset = savedRuleset,
+        rulesetOverride = (existing and existing.rulesetOverride) or (cachedCurrentChar and cachedCurrentChar.rulesetOverride),
+        isSelfFound = savedSF,
+        selfFoundOverride = (existing and existing.selfFoundOverride) or (cachedCurrentChar and cachedCurrentChar.selfFoundOverride),
+        hidden = (existing and existing.hidden) or (cachedCurrentChar and cachedCurrentChar.hidden),
+        ignoreRested = (existing and existing.ignoreRested) or (cachedCurrentChar and cachedCurrentChar.ignoreRested),
+        sentMailPendingCount = (existing and existing.sentMailPendingCount) or nil,
+        sentMailOldestAt = (existing and existing.sentMailOldestAt) or nil,
         inventory = (existing and existing.inventory) or {},
         bags = (existing and existing.bags) or (cachedCurrentChar and cachedCurrentChar.bags),
         dungeonQuests = (existing and existing.dungeonQuests) or {},
@@ -2516,6 +2791,129 @@ function ForeverAlts:IsCharacterResting(char)
     end
 
     return false
+end
+
+function ForeverAlts:IsCapitalCityLocation(loc)
+    if not loc or loc == "" then return false end
+    local l = loc:lower()
+    local cities = {
+        "stormwind", "ironforge", "darnassus", "exodar", "deeprun tram",
+        "orgrimmar", "undercity", "thunder bluff", "silvermoon",
+        "shattrath", "dalaran"
+    }
+    for _, city in ipairs(cities) do
+        if l:find(city, 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+function ForeverAlts:GetRestParkStatus(char)
+    if not char then return "WILD!", "Unknown character location" end
+    local resting = false
+    if self:IsCurrentPlayer(char) then
+        if (IsResting and IsResting()) or self.isPlayerResting == true then
+            resting = true
+        end
+    elseif char.loggedOutInRestZone ~= nil then
+        resting = (char.loggedOutInRestZone == true)
+    elseif char.isResting ~= nil then
+        resting = (char.isResting == true)
+    elseif char.location and self:IsLocationResting(char.location) then
+        resting = true
+    end
+
+    if not resting then
+        return "WILD!", "Logged out outside a rest area (1/4x rested accrual rate)"
+    end
+    if self:IsCapitalCityLocation(char.location) then
+        return "CITY", "Capital city hub (4x rested rate & world buff safe)"
+    end
+    return "INN", "Resting inside inn or tavern (4x rested rate)"
+end
+
+function ForeverAlts:IsRestedIgnored(char)
+    return char ~= nil and (char.tier == "BANK" or char.ignoreRested == true)
+end
+
+function ForeverAlts:SetCharacterHidden(charOrName, hidden)
+    local char = self.ResolveCharacter and self:ResolveCharacter(charOrName)
+    if not char then return false end
+    if hidden == nil then
+        char.hidden = (char.hidden ~= true)
+    else
+        char.hidden = (hidden == true) and true or nil
+    end
+    if char.hidden == false then char.hidden = nil end
+    return true, (char.hidden == true), char
+end
+
+function ForeverAlts:ToggleCharacterHidden(charOrName)
+    return self:SetCharacterHidden(charOrName, nil)
+end
+
+function ForeverAlts:GetShowHiddenAlts()
+    return (ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.showHiddenAlts == true) or false
+end
+
+function ForeverAlts:SetShowHiddenAlts(val)
+    if not ForeverAltsDB then self:InitDB() end
+    ForeverAltsDB.settings = ForeverAltsDB.settings or {}
+    ForeverAltsDB.settings.showHiddenAlts = (val == true)
+    return ForeverAltsDB.settings.showHiddenAlts
+end
+
+function ForeverAlts:ToggleShowHiddenAlts()
+    return self:SetShowHiddenAlts(not self:GetShowHiddenAlts())
+end
+
+function ForeverAlts:GetHiddenAltsCount()
+    local cnt = 0
+    if ForeverAltsDB and ForeverAltsDB.characters then
+        for _, c in pairs(ForeverAltsDB.characters) do
+            if type(c) == "table" and c.hidden == true then
+                cnt = cnt + 1
+            end
+        end
+    end
+    return cnt
+end
+
+function ForeverAlts:GetCharacterCooldownSummary(char, nowOverride)
+    local result = { ready = {}, ticking = {}, readyCount = 0 }
+    if not char or not char.tradeCooldowns then
+        return result
+    end
+    local now = nowOverride or time()
+    local entries = {}
+    for name, readyAt in pairs(char.tradeCooldowns) do
+        local short = name:gsub("^Transmute:.*", "Xm"):gsub("^Mooncloth$", "Moon"):gsub("^Salt Shaker$", "Salt"):gsub("^Snowmaster 9000$", "Snow")
+        if short == name then
+            short = name:gsub("^Transmute: ", "Xm:"):gsub("^Refined ", ""):sub(1, 8)
+        end
+        local rem = (tonumber(readyAt) or 0) - now
+        table.insert(entries, { name = name, short = short, rem = rem })
+    end
+    table.sort(entries, function(a, b)
+        if (a.rem <= 0) ~= (b.rem <= 0) then
+            return a.rem <= 0
+        end
+        return a.rem < b.rem
+    end)
+    for _, e in ipairs(entries) do
+        if e.rem <= 0 then
+            table.insert(result.ready, { name = e.name, short = e.short, label = e.short .. " READY" })
+            result.readyCount = result.readyCount + 1
+        else
+            local d = math.floor(e.rem / 86400)
+            local h = math.floor((e.rem % 86400) / 3600)
+            local m = math.floor((e.rem % 3600) / 60)
+            local timStr = (d > 0) and string.format("%dd%dh", d, h) or ((h > 0) and string.format("%dh", h) or string.format("%dm", math.max(1, m)))
+            table.insert(result.ticking, { name = e.name, short = e.short, rem = e.rem, label = string.format("%s %s", e.short, timStr) })
+        end
+    end
+    return result
 end
 
 -- ----------------------------------------------------------------------------
@@ -3874,16 +4272,18 @@ function ForeverAlts:GetRosterSummaryMetrics()
             unassigned = unassigned + 1
         end
 
-        local rested = self:GetRestedData(char)
-        if rested and not rested.isMaxLevel then
-            if rested.isFull then
-                capped = capped + 1
-                local wastedSec = self:GetRestedWaste(char, nil, rested)
-                if wastedSec and wastedSec > 3600 then
-                    wasting = wasting + 1
+        if not self:IsRestedIgnored(char) and not char.hidden then
+            local rested = self:GetRestedData(char)
+            if rested and not rested.isMaxLevel then
+                if rested.isFull then
+                    capped = capped + 1
+                    local wastedSec = self:GetRestedWaste(char, nil, rested)
+                    if wastedSec and wastedSec > 3600 then
+                        wasting = wasting + 1
+                    end
+                else
+                    accruing = accruing + 1
                 end
-            else
-                accruing = accruing + 1
             end
         end
 
@@ -4227,8 +4627,8 @@ function ForeverAlts:GetNextAltsPriority(nowOverride, charListOverride)
 
     for _, char in ipairs(chars) do
         local level = char.level or 1
-        -- Exclude Bank mules from leveling recommendations
-        if char.tier ~= "BANK" and level < maxLevel then
+        -- Exclude hidden alts and Bank mules (or rested-ignored alts) from leveling recommendations
+        if not char.hidden and not self:IsRestedIgnored(char) and level < maxLevel then
             local defaultTgt = isForever and ((char.tier == "CORE" and 35) or (char.tier == "RESERVE" and 25) or 60) or maxLevel
             local tgt = char.target_level or defaultTgt
 
@@ -4371,6 +4771,23 @@ function ForeverAlts:GetProfessionAbbr(profName)
     return profName:sub(1, 6)
 end
 
+-- Canonical 6 crafting professions that count toward WoW Forever Legacy Points.
+-- Gathering professions (Skinning, Mining, Herbalism) and secondary skills award 0 LP.
+local LP_CRAFTING_PROFS = {
+    ["alchemy"] = "Alchemy",
+    ["blacksmithing"] = "Blacksmithing",
+    ["enchanting"] = "Enchanting",
+    ["engineering"] = "Engineering",
+    ["leatherworking"] = "Leatherworking",
+    ["tailoring"] = "Tailoring",
+}
+
+local function GetCanonicalCraftingProf(profName)
+    if type(profName) ~= "string" then return nil end
+    local clean = profName:lower():match("^%s*(.-)%s*$")
+    return clean and LP_CRAFTING_PROFS[clean] or nil
+end
+
 function ForeverAlts:GetProfessionMilestoneInfo(char, prof)
     if not prof then return nil end
     local rank = tonumber(prof.rank) or 0
@@ -4439,6 +4856,27 @@ function ForeverAlts:GetProfessionMilestoneInfo(char, prof)
     local isTargetReached = (charLevel >= targetLvl)
     local isMilestoneHit = (rank >= targetMilestone)
     local needed = math.max(0, targetMilestone - rank)
+    local pointsToCap = math.max(0, maxRank - rank)
+    local nearCap = (not isDone and not isCappedAtCurrentRank and maxRank < 300 and pointsToCap > 0 and pointsToCap <= 10)
+
+    local nextLPMilestone = nil
+    local nearLP = false
+    local pointsToLP = nil
+    if GetCanonicalCraftingProf(profName) then
+        if rank < 150 then
+            nextLPMilestone = 150
+        elseif rank < 225 then
+            nextLPMilestone = 225
+        elseif rank < 300 then
+            nextLPMilestone = 300
+        end
+        if nextLPMilestone then
+            pointsToLP = nextLPMilestone - rank
+            if pointsToLP > 0 and pointsToLP <= 10 then
+                nearLP = true
+            end
+        end
+    end
 
     return {
         name = profName,
@@ -4448,6 +4886,11 @@ function ForeverAlts:GetProfessionMilestoneInfo(char, prof)
         targetMilestone = targetMilestone,
         targetPhase = targetPhase,
         needed = needed,
+        pointsToCap = pointsToCap,
+        nearCap = nearCap,
+        nextLPMilestone = nextLPMilestone,
+        pointsToLP = pointsToLP,
+        nearLP = nearLP,
         isDone = isDone,
         isMilestoneHit = isMilestoneHit,
         isCappedAtCurrentRank = isCappedAtCurrentRank,
@@ -4528,6 +4971,42 @@ function ForeverAlts:GetCharacterProfessionAlerts(char)
         end
     end
     return alerts
+end
+
+function ForeverAlts:GetCharacterProfessionWarnings(char)
+    local warnings = {}
+    if not char or not char.professions or not char.professions.primary then
+        return warnings
+    end
+    for _, prof in ipairs(char.professions.primary) do
+        local m = self:GetProfessionMilestoneInfo(char, prof)
+        if m then
+            if m.isCappedAtCurrentRank and m.canTrainNext then
+                table.insert(warnings, {
+                    kind = "capped",
+                    priority = 1,
+                    tag = string.format("%s %d/%d TRAIN!", m.abbr, m.rank, m.maxRank),
+                    info = m,
+                })
+            elseif m.nearLP then
+                table.insert(warnings, {
+                    kind = "lp",
+                    priority = 2,
+                    tag = string.format("%s %d->%d LP", m.abbr, m.rank, m.nextLPMilestone),
+                    info = m,
+                })
+            elseif m.nearCap then
+                table.insert(warnings, {
+                    kind = "soon",
+                    priority = 3,
+                    tag = string.format("%s %d/%d CAP", m.abbr, m.rank, m.maxRank),
+                    info = m,
+                })
+            end
+        end
+    end
+    table.sort(warnings, function(a, b) return a.priority < b.priority end)
+    return warnings
 end
 
 function ForeverAlts:PrintProfessionMilestones()
@@ -5007,6 +5486,23 @@ function ForeverAlts:IsMailCandidate(char)
         if curFaction ~= targetFaction then
             return false
         end
+    end
+
+    -- 3. Ruleset & Self-Found Isolation (@wolrac): never route mail across Rulesets or to/from Self-Found alts
+    local curRS, curSF
+    if curChar then
+        curRS, curSF = self:GetCharacterRuleset(curChar)
+    else
+        local liveRs, liveSF = self:DetectCurrentRuleset()
+        curRS = liveRs or "NORMAL"
+        curSF = (liveSF == true)
+    end
+    local targetRS, targetSF = self:GetCharacterRuleset(char)
+    if curSF or targetSF then
+        return false
+    end
+    if curRS ~= targetRS then
+        return false
     end
 
     return true
@@ -6896,6 +7392,11 @@ function ForeverAlts:GetLowAltTopUpList()
         curFaction = curChar.faction
     end
 
+    local curRS, curSF = self:GetCharacterRuleset(curChar)
+    if curSF then
+        return list
+    end
+
     for k, c in pairs(ForeverAltsDB.characters) do
         if type(c) == "table" and not c.ignored then
             local dispName = c.fullName or c.name or k
@@ -6905,7 +7406,8 @@ function ForeverAlts:GetLowAltTopUpList()
                 or self:IsCurrentPlayer(dispName)
             if not isSelf then
                 local sameFaction = (not curFaction) or (not c.faction) or (c.faction == curFaction)
-                if sameFaction then
+                local targetRS, targetSF = self:GetCharacterRuleset(c)
+                if sameFaction and not targetSF and (curRS == targetRS) then
                     local altMoney = tonumber(c.money) or 0
                     local transit = tonumber(c.pendingGoldInTransit) or 0
                     if transit > 0 and c.pendingGoldSentAt
@@ -7087,23 +7589,6 @@ end
 -- ----------------------------------------------------------------------------
 ForeverAlts.LP_TIERS = { 10, 16, 18 }
 
--- Only primary crafting professions award Legacy Points in WoW Forever.
--- Gathering professions (Skinning, Mining, Herbalism) and secondary skills award 0 LP.
-local LP_CRAFTING_PROFS = {
-    ["alchemy"] = "Alchemy",
-    ["blacksmithing"] = "Blacksmithing",
-    ["enchanting"] = "Enchanting",
-    ["engineering"] = "Engineering",
-    ["leatherworking"] = "Leatherworking",
-    ["tailoring"] = "Tailoring",
-}
-
-local function GetCanonicalCraftingProf(profName)
-    if type(profName) ~= "string" then return nil end
-    local clean = profName:lower():match("^%s*(.-)%s*$")
-    return clean and LP_CRAFTING_PROFS[clean] or nil
-end
-
 local function GetLevelMilestoneLP(level)
     local lvl = tonumber(level) or 1
     if lvl >= 60 then
@@ -7166,10 +7651,34 @@ function ForeverAlts:CalculateCharacterLP(char)
     return pts, reasons
 end
 
-function ForeverAlts:CalculateAccountLP()
+function ForeverAlts:CalculateAccountLP(rulesetFilter)
     local totalCalc = 0
     local breakdown = {}
-    local chars = self:GetCharactersList("level", false)
+    local allChars = self:GetCharactersList("level", false)
+    local distinctRS = {}
+    local rsCount = 0
+    for _, c in ipairs(allChars) do
+        local rs = self:GetCharacterRuleset(c)
+        if not distinctRS[rs] then
+            distinctRS[rs] = true
+            rsCount = rsCount + 1
+        end
+    end
+
+    local scopedRuleset = nil
+    if rulesetFilter and rulesetFilter ~= "" and tostring(rulesetFilter):upper() ~= "ALL" then
+        scopedRuleset = self:NormalizeRuleset(tostring(rulesetFilter)) or "NORMAL"
+    elseif rsCount > 1 then
+        local curPlayer = self.GetCurrentPlayer and self:GetCurrentPlayer()
+        scopedRuleset = self:GetCharacterRuleset(curPlayer)
+    end
+
+    local chars = {}
+    for _, c in ipairs(allChars) do
+        if not scopedRuleset or self:GetCharacterRuleset(c) == scopedRuleset then
+            table.insert(chars, c)
+        end
+    end
 
     -- Account-wide deduplication: each class leveling track (25/45/60) and
     -- each of the 6 crafting professions (150/225/300) only counts once per account.
@@ -7293,6 +7802,7 @@ function ForeverAlts:CalculateAccountLP()
         tierName = tierName,
         neededLP = needed,
         percent = pct,
+        ruleset = scopedRuleset or "NORMAL",
         breakdown = breakdown,
     }
 end
@@ -8012,16 +8522,13 @@ function ForeverAlts:GetLoginDigestItems(nowOverride)
     if self:IsAlertEnabled("mail") then
         local expiring = {}
         for _, c in ipairs(self:GetCharactersList()) do
-            if c.minMailDays and c.mailCheckedTime and (c.mailCount or 0) > 0 then
-                local elapsedDays = (now - c.mailCheckedTime) / 86400
-                local daysRemaining = c.minMailDays - elapsedDays
-                if daysRemaining <= 3.0 and daysRemaining > 0 then
-                    table.insert(expiring, {
-                        char = c,
-                        days = daysRemaining,
-                        count = c.mailCount,
-                    })
-                end
+            local mailNudge = self.GetCharacterMailNudge and self:GetCharacterMailNudge(c, now)
+            if mailNudge and mailNudge.daysLeft <= 3.0 and mailNudge.daysLeft > 0 then
+                table.insert(expiring, {
+                    char = c,
+                    days = mailNudge.daysLeft,
+                    count = mailNudge.count,
+                })
             end
         end
         if #expiring > 0 then

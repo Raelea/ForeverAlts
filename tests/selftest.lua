@@ -5788,6 +5788,215 @@ function ForeverAlts:RunSelfTest()
         CLIAltsDB = ForeverAltsDB
     end
 
+    -- ------------------------------------------------------------------------
+    -- 45. Overview Nudges, Bank Alt Mute (#2), Hide Toggle & Ruleset Isolation
+    -- ------------------------------------------------------------------------
+    do
+        local prevDB = ForeverAltsDB
+        local prevName = self.curPlayerName
+        local prevPrimary = self.curPlayerPrimary
+        local prevFull = self.curPlayerFullName
+        local prevKey = self.curPlayerKey
+        local prevFilter = self.activeFilter
+
+        local T = time()
+        ForeverAltsDB = {
+            settings = {
+                activeTab = 1,
+                overviewMode = "gauges",
+                sortBy = "name",
+                sortAsc = true,
+                trackSentMail = true,
+                showTickingCooldownsOnOverview = true,
+                showHiddenAlts = false,
+                rulesetFilter = "ALL",
+                altGoldFloorCopper = 5000,
+                altGoldSenderReserveCopper = 10000,
+                altGoldTriggerPct = 10,
+            },
+            characters = {
+                ["Nascana-Forever"] = {
+                    name = "Nascana", fullName = "Nascana-Forever", realm = "Forever", faction = "Alliance",
+                    class = "Mage", classFile = "MAGE", level = 60, maxXP = 1, xp = 0, restedXP = 0,
+                    money = 500000, location = "Stormwind City (Trade District)", loggedOutInRestZone = true,
+                    ruleset = "NORMAL",
+                    tradeCooldowns = { ["Transmute: Arcanite"] = 0 },
+                    professions = { primary = { { name = "Alchemy", rank = 300, maxRank = 300 } }, secondary = {} },
+                },
+                ["Nasrogue-Forever"] = {
+                    name = "Nasrogue", fullName = "Nasrogue-Forever", realm = "Forever", faction = "Alliance",
+                    class = "Rogue", classFile = "ROGUE", level = 19, maxXP = 20000, xp = 5000, restedXP = 8000,
+                    money = 1000, location = "Teldrassil (Dolanaar)", loggedOutInRestZone = false,
+                    ruleset = "NORMAL", lastUpdate = T,
+                    mailCount = 3, minMailDays = 4, mailCheckedTime = T,
+                    professions = { primary = { { name = "Herbalism", rank = 75, maxRank = 75 } }, secondary = {} },
+                },
+                ["Nasadin-Forever"] = {
+                    name = "Nasadin", fullName = "Nasadin-Forever", realm = "Forever", faction = "Alliance",
+                    class = "Paladin", classFile = "PALADIN", level = 28, maxXP = 30000, xp = 10000, restedXP = 5000,
+                    money = 2000, location = "Elwynn Forest (Lion's Pride Inn)", loggedOutInRestZone = true,
+                    ruleset = "NORMAL", lastUpdate = T,
+                    tradeCooldowns = { ["Mooncloth"] = T + 7200 },
+                    professions = { primary = {
+                        { name = "Mining", rank = 145, maxRank = 150 },
+                        { name = "Tailoring", rank = 221, maxRank = 300 },
+                    }, secondary = {} },
+                },
+                ["BankAlt-Forever"] = {
+                    name = "BankAlt", fullName = "BankAlt-Forever", realm = "Forever", faction = "Alliance",
+                    class = "Mage", classFile = "MAGE", level = 1, maxXP = 400, xp = 0, restedXP = 600,
+                    money = 10000, location = "Stormwind City", loggedOutInRestZone = true,
+                    tier = "BANK", ruleset = "NORMAL", lastUpdate = T,
+                },
+                ["HardcoreAlt-Forever"] = {
+                    name = "HardcoreAlt", fullName = "HardcoreAlt-Forever", realm = "Forever", faction = "Alliance",
+                    class = "Warrior", classFile = "WARRIOR", level = 25, maxXP = 25000, xp = 1000, restedXP = 1000,
+                    money = 500, location = "Ironforge", loggedOutInRestZone = true,
+                    ruleset = "HARDCORE", lastUpdate = T,
+                },
+                ["SelfFoundAlt-Forever"] = {
+                    name = "SelfFoundAlt", fullName = "SelfFoundAlt-Forever", realm = "Forever", faction = "Alliance",
+                    class = "Priest", classFile = "PRIEST", level = 20, maxXP = 20000, xp = 1000, restedXP = 1000,
+                    money = 500, location = "Goldshire Inn", loggedOutInRestZone = true,
+                    ruleset = "NORMAL", isSelfFound = true, lastUpdate = T,
+                },
+            },
+        }
+        CLIAltsDB = ForeverAltsDB
+        self.curPlayerName = "Nascana"
+        self.curPlayerPrimary = "Nascana"
+        self.curPlayerFullName = "Nascana-Forever"
+        self.curPlayerKey = "Nascana-Forever"
+        self.activeFilter = nil
+
+        -- 45a. Resting / City-Park Sanity Check (CITY, INN, WILD!)
+        local cCity = self:GetRestParkStatus(ForeverAltsDB.characters["Nascana-Forever"])
+        local cInn = self:GetRestParkStatus(ForeverAltsDB.characters["Nasadin-Forever"])
+        local cWild = self:GetRestParkStatus(ForeverAltsDB.characters["Nasrogue-Forever"])
+        Assert(cCity == "CITY" and cInn == "INN" and cWild == "WILD!",
+            "Nudges: GetRestParkStatus differentiates CITY, INN, and WILD! (even near Dolanaar)")
+        local fCity = self.FmtRestLoc(ForeverAltsDB.characters["Nascana-Forever"])
+        local fInn = self.FmtRestLoc(ForeverAltsDB.characters["Nasadin-Forever"])
+        local fWild = self.FmtRestLoc(ForeverAltsDB.characters["Nasrogue-Forever"])
+        Assert(fCity:find("City") ~= nil and fInn:find("Inn") ~= nil and fWild:find("Wild") ~= nil,
+            "Nudges: FmtRestLoc displays City, Inn, and Wild!")
+
+        -- 45b. Profession Cap & LP Proximity Warnings
+        local warnsRogue = self:GetCharacterProfessionWarnings(ForeverAltsDB.characters["Nasrogue-Forever"])
+        local warnsPala = self:GetCharacterProfessionWarnings(ForeverAltsDB.characters["Nasadin-Forever"])
+        Assert(#warnsRogue == 1 and warnsRogue[1].tag == "Herb 75/75 TRAIN!",
+            "Nudges: Hard-capped 75/75 prof produces TRAIN! warning")
+        Assert(#warnsPala == 2 and warnsPala[1].tag == "Tailor 221->225 LP" and warnsPala[2].tag == "Mine 145/150 CAP",
+            "Nudges: Proximity warnings catch 221->225 LP milestone and 145/150 training cap")
+
+        -- 45c. Cooldowns & Outgoing Sent Mail 30-day Nudges
+        local cdMain = self:GetCharacterCooldownSummary(ForeverAltsDB.characters["Nascana-Forever"], T)
+        local cdPala = self:GetCharacterCooldownSummary(ForeverAltsDB.characters["Nasadin-Forever"], T)
+        Assert(cdMain.readyCount == 1 and cdMain.ready[1].label == "Xm READY",
+            "Nudges: GetCharacterCooldownSummary detects ready Transmute cooldown")
+        Assert(#cdPala.ticking == 1 and cdPala.ticking[1].label == "Moon 2h",
+            "Nudges: GetCharacterCooldownSummary formats ticking Mooncloth cooldown")
+
+        local recOK = self:RecordOutgoingMailToAlt("Nasadin", 2)
+        Assert(recOK == true and ForeverAltsDB.characters["Nasadin-Forever"].sentMailPendingCount == 2,
+            "Nudges: RecordOutgoingMailToAlt increments sentMailPendingCount on same-ruleset alt")
+        local sentNudge = self:GetCharacterMailNudge(ForeverAltsDB.characters["Nasadin-Forever"], T)
+        local inboxNudge = self:GetCharacterMailNudge(ForeverAltsDB.characters["Nasrogue-Forever"], T)
+        Assert(sentNudge ~= nil and sentNudge.source == "sent" and sentNudge.count == 2 and sentNudge.daysLeft >= 29.9,
+            "Nudges: GetCharacterMailNudge starts 30-day countdown for outgoing sent mail")
+        Assert(inboxNudge ~= nil and inboxNudge.urgent == true and inboxNudge.count == 3,
+            "Nudges: GetCharacterMailNudge marks <=5d inbox mail as urgent")
+
+        -- 45d. Ruleset Isolation (@wolrac): Mail & LP separation
+        Assert(self:IsMailCandidate(ForeverAltsDB.characters["Nasadin-Forever"]) == true,
+            "Ruleset: Same-ruleset Normal alt is mail-eligible")
+        Assert(self:IsMailCandidate(ForeverAltsDB.characters["HardcoreAlt-Forever"]) == false,
+            "Ruleset: Cross-ruleset Hardcore alt is blocked from Normal mail")
+        Assert(self:IsMailCandidate(ForeverAltsDB.characters["SelfFoundAlt-Forever"]) == false,
+            "Ruleset: Self-Found alt is blocked from receiving/sending mail")
+        local topUpList = self:GetLowAltTopUpList()
+        local foundHCInTopUp = false
+        for _, entry in ipairs(topUpList) do
+            if entry.name == "HardcoreAlt-Forever" or entry.name == "SelfFoundAlt-Forever" then
+                foundHCInTopUp = true
+            end
+        end
+        Assert(foundHCInTopUp == false, "Ruleset: GetLowAltTopUpList excludes cross-ruleset and Self-Found alts")
+
+        local lpNorm = self:CalculateAccountLP()
+        local lpHC = self:CalculateAccountLP("HARDCORE")
+        Assert(lpNorm.ruleset == "NORMAL" and lpNorm.effectiveLP == 8 and lpHC.ruleset == "HARDCORE" and lpHC.effectiveLP == 1,
+            "Ruleset: CalculateAccountLP tracks LP separately per ruleset (Normal=8 vs Hardcore=1)")
+
+        -- 45e. Issue #2 (@matthewhively): Bank Alt Rested Mute + Hide / Show Hidden UI
+        local prio = self:GetNextAltsPriority(T)
+        local bankInPrio = false
+        for _, it in ipairs(prio) do
+            if it.char and it.char.name == "BankAlt" then bankInPrio = true end
+        end
+        Assert(bankInPrio == false, "Issue #2: Bank Alt is excluded from GetNextAltsPriority")
+
+        local mFrame = self:CreateMainFrame()
+        self:SwitchTab(1)
+        local bankRow = nil
+        local rogueRow = nil
+        for _, r in ipairs(mFrame.rowFrames or {}) do
+            if r:IsShown() and r.charData then
+                if r.charData.name == "BankAlt" then bankRow = r end
+                if r.charData.name == "Nasrogue" then rogueRow = r end
+            end
+        end
+        Assert(bankRow ~= nil and bankRow.gaugeRest.centerText:GetText() == "---"
+            and bankRow.betaRateText:GetText() == "Bank Alt",
+            "Issue #2: Bank Alt rested gauge shows muted '---' and 'Bank Alt' text on Overview")
+        Assert(rogueRow ~= nil and rogueRow.nudgeLine ~= nil and rogueRow.nudgeLine:IsShown() == true
+            and rogueRow.nudgeLine:GetText():find("Herb 75/75 TRAIN!") ~= nil,
+            "Nudges: Overview row renders action nudgeLine with Mail + Prof warnings")
+
+        -- Hide / Show Hidden toggle button
+        local hideOk, isNowHidden = self:SetCharacterHidden("BankAlt", true)
+        Assert(hideOk == true and isNowHidden == true and self:GetHiddenAltsCount() == 1,
+            "HideAlts: SetCharacterHidden marks BankAlt hidden")
+        self:Render()
+        local bankVisibleWhileHidden = false
+        for _, r in ipairs(mFrame.rowFrames or {}) do
+            if r:IsShown() and r.charData and r.charData.name == "BankAlt" then
+                bankVisibleWhileHidden = true
+            end
+        end
+        Assert(bankVisibleWhileHidden == false and mFrame.btnShowHidden ~= nil
+            and mFrame.btnShowHidden.label:GetText() == "Show Hidden (1)",
+            "HideAlts: Hidden alt excluded from Overview and button reads 'Show Hidden (1)'")
+        mFrame.btnShowHidden:GetScript("OnClick")(mFrame.btnShowHidden)
+        local bankRevealed = false
+        for _, r in ipairs(mFrame.rowFrames or {}) do
+            if r:IsShown() and r.charData and r.charData.name == "BankAlt" then
+                bankRevealed = (r.nameLine:GetText():find("HIDDEN") ~= nil)
+            end
+        end
+        Assert(bankRevealed == true and mFrame.btnShowHidden.label:GetText() == "Hide Hidden (1)",
+            "HideAlts: Clicking Show Hidden reveals dimmed [HIDDEN] alt and updates label to 'Hide Hidden (1)'")
+
+        -- Ruleset Filter button
+        Assert(mFrame.btnRulesetFilter ~= nil and mFrame.btnRulesetFilter:IsShown() == true,
+            "Ruleset: btnRulesetFilter shows on Overview when multiple rulesets exist")
+        SlashCmdList["CLIALTS"]("ruleset filter HARDCORE")
+        Assert(self:GetOverviewRulesetFilter() == "HARDCORE",
+            "Slash: '/falts ruleset filter HARDCORE' sets Overview ruleset filter")
+        SlashCmdList["CLIALTS"]("ruleset filter ALL")
+        SlashCmdList["CLIALTS"]("unhide BankAlt")
+        Assert(ForeverAltsDB.characters["BankAlt-Forever"].hidden == nil,
+            "Slash: '/falts unhide BankAlt' clears hidden flag")
+
+        self.activeFilter = prevFilter
+        self.curPlayerName = prevName
+        self.curPlayerPrimary = prevPrimary
+        self.curPlayerFullName = prevFull
+        self.curPlayerKey = prevKey
+        ForeverAltsDB = prevDB
+        CLIAltsDB = ForeverAltsDB
+    end
+
     -- Restore master state
     if masterState.db then
         ForeverAltsDB = masterState.db; ForeverAltsDB = ForeverAltsDB

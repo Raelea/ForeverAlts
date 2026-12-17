@@ -784,11 +784,22 @@ function ForeverAlts:UpdatePlayNextBanner()
 
     local priorityList = self:GetNextAltsPriority()
     local cappedCount = 0
+    local readyCdCount = 0
     local allChars = self:GetCharactersList()
     for _, c in ipairs(allChars) do
-        local rested = self:GetRestedData(c)
-        if rested and rested.isFull then
-            cappedCount = cappedCount + 1
+        if not c.hidden then
+            if not (self.IsRestedIgnored and self:IsRestedIgnored(c)) then
+                local rested = self:GetRestedData(c)
+                if rested and rested.isFull then
+                    cappedCount = cappedCount + 1
+                end
+            end
+            if self.GetCharacterCooldownSummary then
+                local cdSum = self:GetCharacterCooldownSummary(c)
+                if cdSum and cdSum.readyCount > 0 then
+                    readyCdCount = readyCdCount + cdSum.readyCount
+                end
+            end
         end
     end
 
@@ -798,14 +809,21 @@ function ForeverAlts:UpdatePlayNextBanner()
     end
 
     if banner.subtitle then
-        banner.subtitle:SetText("Recommended characters based on XP waste, rested bonus and time to cap.")
+        banner.subtitle:SetText("Recommended characters based on XP waste, rested bonus, cooldowns, and mail.")
         banner.subtitle:SetTextColor(mutedR, mutedG, mutedB)
     end
 
-    -- 1. Capped Badge ("2 capped")
+    -- 1. Capped / Ready CD Badge ("2 capped" or "2 capped · 1 CD ready")
     if banner.cappedBadge and banner.headline then
-        if cappedCount > 0 then
-            banner.headline:SetText(string.format("%d capped", cappedCount))
+        if cappedCount > 0 or readyCdCount > 0 then
+            local parts = {}
+            if cappedCount > 0 then
+                table.insert(parts, string.format("%d capped", cappedCount))
+            end
+            if readyCdCount > 0 then
+                table.insert(parts, string.format("%d CD ready", readyCdCount))
+            end
+            banner.headline:SetText(table.concat(parts, " · "))
             local textW = (banner.headline.GetStringWidth and banner.headline:GetStringWidth()) or 48
             banner.cappedBadge:SetWidth(math.max(68, textW + 16))
             banner.cappedBadge:Show()
@@ -952,8 +970,14 @@ function ForeverAlts:GetSidebarBadgeCounts(nowOverride)
     local chars = self.GetCharactersList and self:GetCharactersList() or {}
     local mailSummary = self._cachedMailReadySummary or (self.GetMailReadySummary and self:GetMailReadySummary())
     local bagMetrics = self.GetRosterBagMetrics and self:GetRosterBagMetrics(chars)
+    local visibleOverviewCount = 0
+    for _, c in ipairs(chars) do
+        if not c.hidden then
+            visibleOverviewCount = visibleOverviewCount + 1
+        end
+    end
     wipe(sidebarBadgeScratch)
-    sidebarBadgeScratch.overview = #chars
+    sidebarBadgeScratch.overview = visibleOverviewCount
     sidebarBadgeScratch.rested = (digest and digest.losingAlts) or 0
     sidebarBadgeScratch.cooldowns = (digest and ((digest.readyCooldowns or 0) + (digest.unlockedRaids or 0))) or 0
     sidebarBadgeScratch.mail = (mailSummary and mailSummary.totalPackages) or 0
@@ -987,6 +1011,8 @@ function ForeverAlts:UpdateFilterChips()
     if activeTab == 7 then
         if mainFrame.filterChipsBar then mainFrame.filterChipsBar:Hide() end
         if mainFrame.mailActionBar then mainFrame.mailActionBar:Show() end
+        if mainFrame.btnShowHidden then mainFrame.btnShowHidden:Hide() end
+        if mainFrame.btnRulesetFilter then mainFrame.btnRulesetFilter:Hide() end
         return
     else
         if mainFrame.mailActionBar then mainFrame.mailActionBar:Hide() end
@@ -1083,6 +1109,47 @@ function ForeverAlts:UpdateFilterChips()
         }
         local sortTitle = sortNames[curSort:lower()] or (curSort:sub(1,1):upper() .. curSort:sub(2))
         mainFrame.btnSort.label:SetText(string.format("Sort: %s ▾", sortTitle))
+    end
+
+    -- Update Show/Hide Hidden Alts & Ruleset Filter buttons (Overview Tab 1)
+    if mainFrame.btnShowHidden then
+        if activeTab == 1 then
+            local showH = self.GetShowHiddenAlts and self:GetShowHiddenAlts()
+            local hiddenCnt = self.GetHiddenAltsCount and self:GetHiddenAltsCount() or 0
+            mainFrame.btnShowHidden.label:SetText(string.format("%s (%d)", showH and "Hide Hidden" or "Show Hidden", hiddenCnt))
+            if showH then
+                if mainFrame.btnShowHidden.SetBackdropColor then mainFrame.btnShowHidden:SetBackdropColor(raisedR, raisedG, raisedB, 1.0) end
+                if mainFrame.btnShowHidden.SetBackdropBorderColor then mainFrame.btnShowHidden:SetBackdropBorderColor(brandR, brandG, brandB, 1.0) end
+                mainFrame.btnShowHidden.label:SetTextColor(brandR, brandG, brandB)
+            else
+                if mainFrame.btnShowHidden.SetBackdropColor then mainFrame.btnShowHidden:SetBackdropColor(panelR, panelG, panelB, 0.8) end
+                if mainFrame.btnShowHidden.SetBackdropBorderColor then mainFrame.btnShowHidden:SetBackdropBorderColor(lineR, lineG, lineB, 0.8) end
+                mainFrame.btnShowHidden.label:SetTextColor(mutedR, mutedG, mutedB)
+            end
+            mainFrame.btnShowHidden:Show()
+        else
+            mainFrame.btnShowHidden:Hide()
+        end
+    end
+
+    if mainFrame.btnRulesetFilter then
+        local activeRS = self.GetActiveRulesets and self:GetActiveRulesets() or {}
+        local curRF = self.GetOverviewRulesetFilter and self:GetOverviewRulesetFilter() or "ALL"
+        if activeTab == 1 and (#activeRS > 1 or curRF ~= "ALL") then
+            mainFrame.btnRulesetFilter.label:SetText("Rules: " .. curRF)
+            if curRF ~= "ALL" then
+                if mainFrame.btnRulesetFilter.SetBackdropColor then mainFrame.btnRulesetFilter:SetBackdropColor(raisedR, raisedG, raisedB, 1.0) end
+                if mainFrame.btnRulesetFilter.SetBackdropBorderColor then mainFrame.btnRulesetFilter:SetBackdropBorderColor(brandR, brandG, brandB, 1.0) end
+                mainFrame.btnRulesetFilter.label:SetTextColor(brandR, brandG, brandB)
+            else
+                if mainFrame.btnRulesetFilter.SetBackdropColor then mainFrame.btnRulesetFilter:SetBackdropColor(panelR, panelG, panelB, 0.8) end
+                if mainFrame.btnRulesetFilter.SetBackdropBorderColor then mainFrame.btnRulesetFilter:SetBackdropBorderColor(lineR, lineG, lineB, 0.8) end
+                mainFrame.btnRulesetFilter.label:SetTextColor(mutedR, mutedG, mutedB)
+            end
+            mainFrame.btnRulesetFilter:Show()
+        else
+            mainFrame.btnRulesetFilter:Hide()
+        end
     end
 end
 
@@ -1607,16 +1674,23 @@ local function FmtRestLoc(charOrSelf, charOrTheme, maybeTheme)
     local char, t = ResolveCharTheme(charOrSelf, charOrTheme, maybeTheme)
     local mutedHex = (t and t.mutedHex) or "a9a08c"
     local readyHex = (t and t.readyHex) or "55e39a"
+    local dangerHex = (t and t.blockedHex) or "ff6b6b"
     if not char then return string.format("|cff%s---|r", mutedHex) end
 
+    if ForeverAlts.IsRestedIgnored and ForeverAlts:IsRestedIgnored(char) then
+        return string.format("|cff%sBank|r", mutedHex)
+    end
     local rested = ForeverAlts:GetRestedData(char)
     if not rested or rested.isMaxLevel then
         return string.format("|cff%s---|r", mutedHex)
     end
-    if char and (char.loggedOutInRestZone or char.isResting) then
+    local park = ForeverAlts.GetRestParkStatus and ForeverAlts:GetRestParkStatus(char)
+    if park == "CITY" then
+        return "|cff5aaeffCity|r"
+    elseif park == "INN" then
         return string.format("|cff%sInn|r", readyHex)
     else
-        return string.format("|cff%sWild|r", mutedHex)
+        return string.format("|cff%sWild!|r", dangerHex)
     end
 end
 ForeverAlts.FmtRestLoc = FmtRestLoc
@@ -1650,6 +1724,10 @@ local function FmtProf1(char, t)
         return string.format("|cff%s%s: %d / %d [TRAIN]|r", t.readyHex or "55e39a", p.name or "Prof", p.rank or 0, p.maxRank or 0)
     elseif m and m.levelBottleneck then
         return string.format("|cff%s%s: %d / %d [Req Lvl %d]|r", t.pendingHex or "ffb547", p.name or "Prof", p.rank or 0, p.maxRank or 0, m.nextReqLevel or 20)
+    elseif m and m.nearLP then
+        return string.format("|cff%s%s: %d / %d [LP SOON]|r", t.accentHex or "57d6e8", p.name or "Prof", p.rank or 0, p.maxRank or 0)
+    elseif m and m.nearCap then
+        return string.format("|cff%s%s: %d / %d [CAP SOON]|r", t.pendingHex or "ffb547", p.name or "Prof", p.rank or 0, p.maxRank or 0)
     elseif m and (m.isDone or (m.isMilestoneHit and m.rank == m.maxRank)) then
         return string.format("|cff%s%s: %d / %d [DONE]|r", t.accentHex or "57d6e8", p.name or "Prof", p.rank or 0, p.maxRank or 0)
     else
@@ -1667,6 +1745,10 @@ local function FmtProf2(char, t)
         return string.format("|cff%s%s: %d / %d [TRAIN]|r", t.readyHex or "55e39a", p.name or "Prof", p.rank or 0, p.maxRank or 0)
     elseif m and m.levelBottleneck then
         return string.format("|cff%s%s: %d / %d [Req Lvl %d]|r", t.pendingHex or "ffb547", p.name or "Prof", p.rank or 0, p.maxRank or 0, m.nextReqLevel or 20)
+    elseif m and m.nearLP then
+        return string.format("|cff%s%s: %d / %d [LP SOON]|r", t.accentHex or "57d6e8", p.name or "Prof", p.rank or 0, p.maxRank or 0)
+    elseif m and m.nearCap then
+        return string.format("|cff%s%s: %d / %d [CAP SOON]|r", t.pendingHex or "ffb547", p.name or "Prof", p.rank or 0, p.maxRank or 0)
     elseif m and (m.isDone or (m.isMilestoneHit and m.rank == m.maxRank)) then
         return string.format("|cff%s%s: %d / %d [DONE]|r", t.accentHex or "57d6e8", p.name or "Prof", p.rank or 0, p.maxRank or 0)
     else
@@ -3276,7 +3358,7 @@ function ForeverAlts:CreateModernMainFrame()
     btnFARoute:SetPoint("LEFT", btnCookRoute, "RIGHT", 5, 0)
     mailCard.btnFA = btnFARoute
 
-    local btnRemove = CreateRetroButton(detailPanel, "Remove", 76, 24, function()
+    local btnRemove = CreateRetroButton(detailPanel, "Remove", 68, 24, function()
         local char = ForeverAlts:GetSelectedOrCurChar()
         if char then
             ForeverAlts:ShowConfirmDelete(char)
@@ -3285,13 +3367,13 @@ function ForeverAlts:CreateModernMainFrame()
     btnRemove:SetPoint("BOTTOMRIGHT", detailPanel, "BOTTOMRIGHT", -12, 12)
     detailPanel.btnRemove = btnRemove
 
-    local btnPlan = CreateRetroButton(detailPanel, "Plan session", 98, 24, function()
+    local btnPlan = CreateRetroButton(detailPanel, "Plan session", 88, 24, function()
         ForeverAlts:ExecutePromptCommand("plan 2")
     end)
     btnPlan:SetPoint("RIGHT", btnRemove, "LEFT", -6, 0)
     detailPanel.btnPlan = btnPlan
 
-    local btnEditNote = CreateRetroButton(detailPanel, "Edit note", 80, 24, function()
+    local btnEditNote = CreateRetroButton(detailPanel, "Edit note", 74, 24, function()
         local char = ForeverAlts:GetSelectedOrCurChar()
         if char and frame.promptBox then
             local name = char.name or char.fullName
@@ -3302,6 +3384,17 @@ function ForeverAlts:CreateModernMainFrame()
     end)
     btnEditNote:SetPoint("RIGHT", btnPlan, "LEFT", -6, 0)
     detailPanel.btnEditNote = btnEditNote
+
+    local btnHide = CreateRetroButton(detailPanel, "Hide", 62, 24, function()
+        local char = ForeverAlts:GetSelectedOrCurChar()
+        if char then
+            ForeverAlts:ToggleCharacterHidden(char)
+            ForeverAlts:UpdateDetailPanel(char)
+            ForeverAlts:Render()
+        end
+    end)
+    btnHide:SetPoint("RIGHT", btnEditNote, "LEFT", -6, 0)
+    detailPanel.btnHide = btnHide
 
     -- 5. Center Main Column
     local mainCol = CreateFrame("Frame", "ForeverAltsMainCol", frame)
@@ -3729,6 +3822,89 @@ function ForeverAlts:CreateModernMainFrame()
     end)
     frame.btnViewMode = btnViewMode
 
+    -- Show / Hide Hidden Alts Toggle Button (Overview Tab 1)
+    local btnShowHidden = CreateFrame("Button", "ForeverAltsShowHiddenButton", filterChipsBar, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    btnShowHidden:SetHeight(22)
+    btnShowHidden:SetWidth(108)
+    btnShowHidden:SetPoint("RIGHT", btnViewMode, "LEFT", -6, 0)
+    btnShowHidden:SetBackdrop({
+        bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Buttons\\WHITE8X8",
+        edgeSize = 1,
+        insets = { left = 1, right = 1, top = 1, bottom = 1 }
+    })
+    if btnShowHidden.SetBackdropColor then btnShowHidden:SetBackdropColor(panelR, panelG, panelB, 0.8) end
+    if btnShowHidden.SetBackdropBorderColor then btnShowHidden:SetBackdropBorderColor(lineR, lineG, lineB, 0.8) end
+
+    local btnShowHiddenText = btnShowHidden:CreateFontString(nil, "OVERLAY")
+    self:SetWidgetFont(btnShowHiddenText, 11, "")
+    btnShowHiddenText:SetPoint("CENTER", btnShowHidden, "CENTER", 0, 0)
+    btnShowHiddenText:SetText("Show Hidden (0)")
+    btnShowHiddenText:SetTextColor(mutedR, mutedG, mutedB)
+    btnShowHidden.label = btnShowHiddenText
+    btnShowHidden:SetScript("OnClick", function()
+        ForeverAlts:ToggleShowHiddenAlts()
+        PlayRetroSound()
+        ForeverAlts:Render()
+    end)
+    btnShowHidden:SetScript("OnEnter", function(bSelf)
+        if bSelf.SetBackdropColor then bSelf:SetBackdropColor(raisedR, raisedG, raisedB, 0.9) end
+        bSelf.label:SetTextColor(textR, textG, textB)
+        if GameTooltip then
+            GameTooltip:SetOwner(bSelf, "ANCHOR_TOP")
+            GameTooltip:AddLine("Show / Hide Hidden Alts", 1, 0.82, 0)
+            GameTooltip:AddLine("Toggle displaying hidden alts (right-click a row or click Hide in the Detail Panel to hide/unhide).", 0.8, 0.8, 0.8, true)
+            GameTooltip:Show()
+        end
+    end)
+    btnShowHidden:SetScript("OnLeave", function()
+        if GameTooltip then GameTooltip:Hide() end
+        ForeverAlts:UpdateFilterChips()
+    end)
+    frame.btnShowHidden = btnShowHidden
+
+    -- Ruleset Filter Cycle Button (shown when multiple rulesets exist)
+    local btnRulesetFilter = CreateFrame("Button", "ForeverAltsRulesetFilterButton", filterChipsBar, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    btnRulesetFilter:SetHeight(22)
+    btnRulesetFilter:SetWidth(84)
+    btnRulesetFilter:SetPoint("RIGHT", btnShowHidden, "LEFT", -6, 0)
+    btnRulesetFilter:SetBackdrop({
+        bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Buttons\\WHITE8X8",
+        edgeSize = 1,
+        insets = { left = 1, right = 1, top = 1, bottom = 1 }
+    })
+    if btnRulesetFilter.SetBackdropColor then btnRulesetFilter:SetBackdropColor(panelR, panelG, panelB, 0.8) end
+    if btnRulesetFilter.SetBackdropBorderColor then btnRulesetFilter:SetBackdropBorderColor(lineR, lineG, lineB, 0.8) end
+
+    local btnRulesetText = btnRulesetFilter:CreateFontString(nil, "OVERLAY")
+    self:SetWidgetFont(btnRulesetText, 11, "")
+    btnRulesetText:SetPoint("CENTER", btnRulesetFilter, "CENTER", 0, 0)
+    btnRulesetText:SetText("Rules: ALL")
+    btnRulesetText:SetTextColor(mutedR, mutedG, mutedB)
+    btnRulesetFilter.label = btnRulesetText
+    btnRulesetFilter:SetScript("OnClick", function()
+        ForeverAlts:CycleOverviewRulesetFilter()
+        PlayRetroSound()
+        ForeverAlts:Render()
+    end)
+    btnRulesetFilter:SetScript("OnEnter", function(bSelf)
+        if bSelf.SetBackdropColor then bSelf:SetBackdropColor(raisedR, raisedG, raisedB, 0.9) end
+        bSelf.label:SetTextColor(textR, textG, textB)
+        if GameTooltip then
+            GameTooltip:SetOwner(bSelf, "ANCHOR_TOP")
+            GameTooltip:AddLine("Ruleset Filter", 1, 0.82, 0)
+            GameTooltip:AddLine("Filter Overview by Ruleset (Normal, PvP, RP, Hardcore). Mail Routing and Legacy Points stay separated per Ruleset.", 0.8, 0.8, 0.8, true)
+            GameTooltip:Show()
+        end
+    end)
+    btnRulesetFilter:SetScript("OnLeave", function()
+        if GameTooltip then GameTooltip:Hide() end
+        ForeverAlts:UpdateFilterChips()
+    end)
+    btnRulesetFilter:Hide()
+    frame.btnRulesetFilter = btnRulesetFilter
+
     -- Prominent Well Rested & LP Badge for Rested XP view
     local wellRestedBadge = CreateFrame("Button", "ForeverAltsWellRestedBadge", filterChipsBar, BackdropTemplateMixin and "BackdropTemplate" or nil)
     wellRestedBadge:SetHeight(22)
@@ -4105,6 +4281,16 @@ function ForeverAlts:CreateModernMainFrame()
         betaRateText:Hide()
         row.betaRateText = betaRateText
 
+        local nudgeLine = row:CreateFontString(nil, "OVERLAY")
+        self:SetWidgetFont(nudgeLine, 11, "")
+        nudgeLine:SetPoint("TOPLEFT", betaRateText, "BOTTOMLEFT", 0, -2)
+        nudgeLine:SetPoint("RIGHT", row, "LEFT", 680, 0)
+        nudgeLine:SetJustifyH("LEFT")
+        nudgeLine:SetWordWrap(false)
+        nudgeLine:SetText("")
+        nudgeLine:Hide()
+        row.nudgeLine = nudgeLine
+
         -- Tooltip handling and click forwarding for Beta Gauges
         gaugeXP:EnableMouse(true)
         gaugeXP:SetScript("OnEnter", function(s)
@@ -4422,8 +4608,16 @@ function ForeverAlts:UpdateDetailPanel(charArg)
         else
             raceClassStr = (raceStr ~= "") and raceStr or classStr
         end
+        local rs, isSF = self:GetCharacterRuleset(char)
+        if rs ~= "NORMAL" or isSF then
+            local rsTag = isSF and (rs == "HARDCORE" and "HC·SF" or (rs .. "·SF")) or rs
+            raceClassStr = raceClassStr .. " · " .. rsTag
+        end
         dp.sub:SetText(raceClassStr)
         dp.sub:SetTextColor(mutedR, mutedG, mutedB)
+    end
+    if dp.btnHide and dp.btnHide.label then
+        dp.btnHide.label:SetText(char.hidden and "Unhide" or "Hide")
     end
 
     -- 2. Rested XP Card
@@ -4525,7 +4719,15 @@ function ForeverAlts:UpdateDetailPanel(charArg)
 
     -- 2b. Location & Status Card (Phase 6)
     if dp.infoCard then
-        local restTag = char.loggedOutInRestZone and "|cff4CC2D6[Resting]|r" or "|cffF2B84B[Wild]|r"
+        local parkTag = self.GetRestParkStatus and self:GetRestParkStatus(char) or (char.loggedOutInRestZone and "INN" or "WILD!")
+        local restTag
+        if parkTag == "CITY" then
+            restTag = "|cff5aaeff[CITY]|r"
+        elseif parkTag == "INN" then
+            restTag = "|cff55e39a[INN]|r"
+        else
+            restTag = "|cffff4d4d[WILD!]|r"
+        end
         if dp.infoCard.loc then
             dp.infoCard.loc:SetText(string.format("Location: |cffffffff%s|r %s", tostring(char.location or "Unknown"), restTag))
         end
@@ -4734,8 +4936,9 @@ function ForeverAlts:RenderCharRow(row, char, derived)
         wastedSec, wastedXP, timeStr = w1, w2, (w3 and w4) or w4
     end
 
-    local isFull = rested and rested.isFull
-    local isWasting = (wastedSec and wastedSec > 0)
+    local restedIgnored = (self.IsRestedIgnored and self:IsRestedIgnored(char)) or false
+    local isFull = (not restedIgnored) and rested and rested.isFull
+    local isWasting = (not restedIgnored) and (wastedSec and wastedSec > 0)
     local isCappedOrWasting = isFull or isWasting
 
     -- 1. Urgency & Row Highlighting
@@ -4758,8 +4961,8 @@ function ForeverAlts:RenderCharRow(row, char, derived)
         if row.SetBackdropBorderColor then row:SetBackdropBorderColor(lineR, lineG, lineB, 0.35) end
     end
 
-    -- Dim Level 1 alts with 0% XP and 0% Rested
-    local isDimmed = (char.level == 1) and ((xpData and xpData.curXP or 0) == 0) and ((rested and rested.currentRested or 0) == 0)
+    -- Dim Level 1 alts with 0% XP and 0% Rested, or explicitly hidden alts
+    local isDimmed = (char.hidden == true) or ((char.level == 1) and ((xpData and xpData.curXP or 0) == 0) and ((rested and rested.currentRested or 0) == 0))
     row:SetAlpha(isDimmed and 0.55 or 1.0)
 
     -- 2. 34px Class-Coloured Square with Character Level
@@ -4778,13 +4981,35 @@ function ForeverAlts:RenderCharRow(row, char, derived)
         row.classRing:Show()
     end
 
-    -- 3. Name Line & Subline (expanded to x=295 for long race/class names)
+    -- 3. Name Line (with Ruleset, Park Sanity Flag & Hidden tags) & Subline
     if row.nameLine then
         self:SetWidgetFont(row.nameLine, 16, "OUTLINE", "normal")
         row.nameLine:ClearAllPoints()
         row.nameLine:SetPoint("TOPLEFT", row.classRing, "TOPRIGHT", 12, 2)
         row.nameLine:SetPoint("RIGHT", row, "LEFT", 295, 0)
-        row.nameLine:SetText(char.name or "Unknown")
+        local displayName = char.name or "Unknown"
+        local tags = {}
+        local rs, isSF = self:GetCharacterRuleset(char)
+        if rs ~= "NORMAL" or isSF then
+            local rsLbl = isSF and (rs == "HARDCORE" and "HC·SF" or (rs .. "·SF")) or rs
+            table.insert(tags, "|cffffb547[" .. rsLbl .. "]|r")
+        end
+        local parkTag = self.GetRestParkStatus and self:GetRestParkStatus(char)
+        if parkTag == "CITY" then
+            table.insert(tags, "|cff5aaeff[CITY]|r")
+        elseif parkTag == "INN" then
+            table.insert(tags, "|cff55e39a[INN]|r")
+        elseif parkTag == "WILD!" and not restedIgnored then
+            table.insert(tags, "|cffff4d4d[WILD!]|r")
+        end
+        if char.hidden then
+            table.insert(tags, "|cff888888[HIDDEN]|r")
+        end
+        if #tags > 0 then
+            row.nameLine:SetText(displayName .. " " .. table.concat(tags, " "))
+        else
+            row.nameLine:SetText(displayName)
+        end
         row.nameLine:SetTextColor(cr, cg, cb)
         row.nameLine:Show()
     end
@@ -4831,7 +5056,9 @@ function ForeverAlts:RenderCharRow(row, char, derived)
         row.gaugeRest:ClearAllPoints()
         row.gaugeRest:SetSize(44, 44)
         row.gaugeRest:SetPoint("CENTER", row, "LEFT", 412, 0)
-        if rested and not rested.isMaxLevel then
+        if restedIgnored then
+            row.gaugeRest:SetProgress(0, mutedR, mutedG, mutedB, "---")
+        elseif rested and not rested.isMaxLevel then
             local restRatio = rested.ratio or 0
             if isCappedOrWasting then
                 if wastedSec and wastedSec > 0 and wastedXP and wastedXP > 0 then
@@ -4877,10 +5104,10 @@ function ForeverAlts:RenderCharRow(row, char, derived)
 
     if row.betaRateText then
         self:SetWidgetFont(row.betaRateText, 15, "", "mono")
-        row.betaRateText:ClearAllPoints()
-        row.betaRateText:SetPoint("LEFT", row, "LEFT", 450, 0)
-        row.betaRateText:SetPoint("RIGHT", row, "LEFT", 680, 0)
-        if rested and not rested.isMaxLevel then
+        if restedIgnored then
+            row.betaRateText:SetText("Bank Alt")
+            row.betaRateText:SetTextColor(mutedR, mutedG, mutedB)
+        elseif rested and not rested.isMaxLevel then
             if isCappedOrWasting then
                 if wastedSec and wastedSec > 0 then
                     row.betaRateText:SetText(string.format("Capped %s ago (≈%s wasted)", timeStr or "", self:FormatNumber(wastedXP or 0)))
@@ -4911,6 +5138,54 @@ function ForeverAlts:RenderCharRow(row, char, derived)
         else
             row.betaRateText:SetText("---")
             row.betaRateText:SetTextColor(mutedR, mutedG, mutedB)
+        end
+
+        -- Compact Action Nudge Strip (Cooldowns, Mail Expiry, Prof Cap / LP Proximity)
+        local nudgeParts = {}
+        if self.GetCharacterCooldownSummary then
+            local cdSum = self:GetCharacterCooldownSummary(char)
+            for _, rCd in ipairs(cdSum.ready or {}) do
+                table.insert(nudgeParts, "|cff55e39a[" .. rCd.label .. "]|r")
+            end
+            local showTicking = not (ForeverAltsDB and ForeverAltsDB.settings and ForeverAltsDB.settings.showTickingCooldownsOnOverview == false)
+            if showTicking and cdSum.ticking and cdSum.ticking[1] then
+                table.insert(nudgeParts, "|cffa9a08c[" .. cdSum.ticking[1].label .. "]|r")
+            end
+        end
+        if self.GetCharacterMailNudge then
+            local mNudge = self:GetCharacterMailNudge(char)
+            if mNudge then
+                local dStr = (mNudge.daysLeft < 1.0) and string.format("%.0fh", math.max(1, mNudge.daysLeft * 24)) or string.format("%dd", math.floor(mNudge.daysLeft + 0.5))
+                local mColor = mNudge.urgent and "ff4d4d" or (mNudge.warning and "ffb547" or "a9a08c")
+                local mLbl = mNudge.urgent and "MAIL!" or "MAIL"
+                table.insert(nudgeParts, string.format("|cff%s[%s %d · %s]|r", mColor, mLbl, mNudge.count, dStr))
+            end
+        end
+        if self.GetCharacterProfessionWarnings then
+            local pWarns = self:GetCharacterProfessionWarnings(char)
+            if pWarns and pWarns[1] then
+                local pw = pWarns[1]
+                local pwColor = (pw.kind == "capped" and "ff4d4d") or (pw.kind == "lp" and "57d6e8") or "ffb547"
+                table.insert(nudgeParts, string.format("|cff%s[%s]|r", pwColor, pw.tag))
+            end
+        end
+
+        row.betaRateText:ClearAllPoints()
+        if #nudgeParts > 0 and row.nudgeLine then
+            row.betaRateText:SetPoint("LEFT", row, "LEFT", 450, 7)
+            row.betaRateText:SetPoint("RIGHT", row, "LEFT", 680, 0)
+            row.nudgeLine:ClearAllPoints()
+            row.nudgeLine:SetPoint("TOPLEFT", row.betaRateText, "BOTTOMLEFT", 0, -2)
+            row.nudgeLine:SetPoint("RIGHT", row, "LEFT", 680, 0)
+            row.nudgeLine:SetText(table.concat(nudgeParts, " "))
+            row.nudgeLine:Show()
+        else
+            row.betaRateText:SetPoint("LEFT", row, "LEFT", 450, 0)
+            row.betaRateText:SetPoint("RIGHT", row, "LEFT", 680, 0)
+            if row.nudgeLine then
+                row.nudgeLine:SetText("")
+                row.nudgeLine:Hide()
+            end
         end
         row.betaRateText:Show()
     end
@@ -5497,6 +5772,21 @@ function ForeverAlts:Render(force)
         self:CollectCurrentCharacter(false, true)
         chars = self:GetCharactersList(activeSortBy, activeSortAsc, self.activeFilter)
     end
+    if activeTab == 1 then
+        local showHidden = self.GetShowHiddenAlts and self:GetShowHiddenAlts()
+        local rsFilter = self.GetOverviewRulesetFilter and self:GetOverviewRulesetFilter() or "ALL"
+        if not showHidden or rsFilter ~= "ALL" then
+            local filtered = {}
+            for _, c in ipairs(chars) do
+                local keepHidden = showHidden or not c.hidden
+                local keepRS = (rsFilter == "ALL") or (self:GetCharacterRuleset(c) == rsFilter)
+                if keepHidden and keepRS then
+                    table.insert(filtered, c)
+                end
+            end
+            chars = filtered
+        end
+    end
     local numRows = (self.GetRowsPerPage and self:GetRowsPerPage()) or ROWS_COUNT
     totalPages = math.max(1, math.ceil(#chars / numRows))
     if currentPage > totalPages then currentPage = totalPages end
@@ -5729,6 +6019,7 @@ function ForeverAlts:Render(force)
                         if row.gaugeRest then row.gaugeRest:Hide() end
                         if row.betaPoolText then row.betaPoolText:Hide() end
                         if row.betaRateText then row.betaRateText:Hide() end
+                        if row.nudgeLine then row.nudgeLine:Hide() end
                         if row.restLabel then row.restLabel:Hide() end
                         if row.restBarBg then row.restBarBg:Hide() end
                         if row.statusPill then row.statusPill:Hide() end
@@ -6325,6 +6616,42 @@ function ForeverAlts:ExecutePromptCommand(input)
     elseif cmd == "bags" or cmd == "bag" then
         self:SwitchTab(10)
         self:SetPromptFeedback("Switched to Bags & Bank.")
+
+    elseif cmd == "hide" or cmd == "unhide" then
+        if args and args ~= "" then
+            local ok, isNowHidden, char = self:SetCharacterHidden(args, cmd == "hide")
+            if ok and char then
+                self:Render()
+                self:SetPromptFeedback(string.format("%s %s Overview.", char.name or args, isNowHidden and "hidden from" or "shown in"))
+            else
+                self:SetPromptFeedback("Character not found: " .. args, true)
+            end
+        else
+            self:SetPromptFeedback(string.format("Usage: %s <alt>", cmd), true)
+        end
+
+    elseif cmd == "hidden" then
+        local newVal = self:ToggleShowHiddenAlts()
+        self:Render()
+        self:SetPromptFeedback(newVal and "Showing hidden alts." or "Hiding hidden alts.")
+
+    elseif cmd == "ruleset" then
+        local r1, r2 = args:match("^(%S+)%s*(.*)$")
+        if r1 and r1:lower() == "filter" then
+            local fVal = (r2 and r2 ~= "") and self:SetOverviewRulesetFilter(r2) or self:CycleOverviewRulesetFilter()
+            self:Render()
+            self:SetPromptFeedback("Ruleset filter: " .. tostring(fVal))
+        elseif r1 and r2 and r2 ~= "" then
+            local ok, res = self:SetCharacterRuleset(r1, r2)
+            if ok then
+                self:Render()
+                self:SetPromptFeedback(string.format("%s ruleset -> %s", r1, tostring(res)))
+            else
+                self:SetPromptFeedback("Usage: ruleset <alt> <normal|pvp|rp|hc|sf|auto>", true)
+            end
+        else
+            self:SetPromptFeedback("Usage: ruleset filter <all|normal|pvp|hc> OR ruleset <alt> <mode>", true)
+        end
 
     elseif cmd == "compact" or cmd == "c" then
         self:ToggleCompact()
@@ -7377,7 +7704,7 @@ function ForeverAlts:ShowRowContextMenu(anchorFrame, charData)
     if not contextMenu then
         local cm = CreateFrame("Frame", "ForeverAltsContextMenu", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
         cm:Hide()
-        cm:SetSize(216, 255)
+        cm:SetSize(216, 278)
         cm:SetFrameStrata("FULLSCREEN_DIALOG")
         cm:EnableMouse(true)
         tinsert(UISpecialFrames, "ForeverAltsContextMenu")
@@ -7444,11 +7771,16 @@ function ForeverAlts:ShowRowContextMenu(anchorFrame, charData)
                 end
                 ForeverAlts:Render()
             end },
-            { key = "delete", label = "8. Remove Alt...", fn = function(c)
+            { key = "hide", label = "8. Hide from Overview", fn = function(c)
+                cm:Hide()
+                ForeverAlts:ToggleCharacterHidden(c)
+                ForeverAlts:Render()
+            end },
+            { key = "delete", label = "9. Remove Alt...", fn = function(c)
                 cm:Hide()
                 ForeverAlts:ShowConfirmDelete(c)
             end },
-            { key = "cancel", label = "9. Cancel", fn = function()
+            { key = "cancel", label = "10. Cancel", fn = function()
                 cm:Hide()
             end },
         }
@@ -7528,6 +7860,8 @@ function ForeverAlts:ShowRowContextMenu(anchorFrame, charData)
             else
                 btn.label:SetText(string.format("5. Well Rested: Rank %d (+%d%%)", r, r * 4))
             end
+        elseif btn.actKey == "hide" then
+            btn.label:SetText(charData.hidden and "8. Unhide in Overview" or "8. Hide from Overview")
         end
         if btn.actKey == "delete" then
             btn.label:SetTextColor(0.9, 0.5, 0.5)

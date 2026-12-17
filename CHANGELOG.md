@@ -5,6 +5,22 @@ All notable changes to **ForeverAlts** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.0] - 2026-12-17
+
+Thanks to **`@matthewhively`** ([GitHub #2](https://github.com/nasroht/ForeverAlts/issues/2)) and **`@wolrac`** (CurseForge) for the bug reports and feature requests included in this release!
+
+### Added
+- **Overview 30-Second Login Action Nudges**:
+  - **Resting / City-Park Sanity Check (`CITY` · `INN` · `WILD!`)**: `GetRestParkStatus()` checks authoritative rest state (`IsResting()` / clean logout state) before distinguishing major capital cities (`CITY`) from taverns (`INN`) or misparked outdoor logouts (`WILD!` even near inns like Dolanaar). Displayed on Overview rows, the Detail Panel, and `World & Locks` / Rested table view (`FmtRestLoc`).
+  - **Mail Expiry & Outgoing Sent-Mail Nudges**: `ScanMailInbox()` + `RecordOutgoingMailToAlt()` track both scanned mailbox timers and outgoing mail sent to same-ruleset alts (30-day countdown cleared on mailbox check, configurable `trackSentMail`) and display urgent/warning pills (`[MAIL! 3 · 4d]`, `[MAIL 1 · 9d]`) on Overview rows and login digests.
+  - **Profession Cap & Legacy Point Proximity Warnings**: `GetProfessionMilestoneInfo()` and `GetCharacterProfessionWarnings()` warn within 10 skill points of training walls (`75/150/225`) and `150/225/300` Legacy Point milestones (`[TRAIN!]`, `[CAP]`, `[LP]`) on Overview rows and Tab 4 (`[CAP SOON]`, `[LP SOON]`).
+  - **Passive Gold Cooldowns on Overview**: Displays ready & ticking Alchemy/Tailoring cooldowns (`[Xm READY]`, `[Moon READY]`, `[Xm 14h]`) directly alongside Rested XP and in the `NEXT SESSION` badge.
+- **Hide Any Alt & `Show / Hide Hidden` Button (`@matthewhively`, #2)**: Hide/unhide any alt via right-click context menu, the Detail Panel `Hide` button, or `/falts hide` (`/falts hidden`), plus a **`Show Hidden (N)` / `Hide Hidden (N)`** toggle button in the Overview controls bar. Hidden alts stay excluded from Overview & `Next Session` while still tracking bags, gold, and mail on login.
+- **Ruleset Separation (`@wolrac`)**: Added `GetCharacterRuleset()`, `SetCharacterRuleset()`, and an Overview Ruleset filter button (`/falts ruleset [filter|alt mode]`). Mail Routing & Petty Cash Top-Ups are isolated per Ruleset (`NORMAL`, `PVP`, `RP`, `RPPVP`, `HARDCORE`) and block Self-Found alts, while Legacy Points (`CalculateAccountLP`) track separately per Ruleset.
+
+### Changed
+- **Bank Alt Rested XP Suppression (`@matthewhively`, #2)**: Characters flagged `tier == "BANK"` (or `ignoreRested == true`) now render a muted `---` rested circle and `"Bank Alt"` status on Overview instead of a capped warning ring, and are excluded from `Next Session` and rested alert totals.
+
 ## [1.5.2] - 2026-12-17
 
 ### Fixed
