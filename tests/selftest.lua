@@ -6090,14 +6090,16 @@ function ForeverAlts:RunSelfTest()
             [22243] = { "Small Soul Pouch",         nil, 2, 20, 0, "Container", "Soul Bag",      1,  "INVTYPE_BAG", 0, 800,  1, 1,  0 },
             [99002] = { "Bound Satchel",            nil, 3, 20, 0, "Container", "Bag",           1,  "INVTYPE_BAG", 0, 800,  1, 0,  1 },
         }
-        self.GetItemInfo = function(_, id)
-            local row = mockBagItems[tonumber(id)]
+        self.GetItemInfo = function(selfOrID, id)
+            local target = tonumber((type(selfOrID) == "table" and id) or selfOrID)
+            local row = target and mockBagItems[target]
             if row then return unpack(row) end
             return nil
         end
-        self.GetItemInfoInstant = function(_, id)
-            local row = mockBagItems[tonumber(id)]
-            if row then return tonumber(id), row[6], row[7], row[9], 0, row[12], row[13] end
+        self.GetItemInfoInstant = function(selfOrID, id)
+            local target = tonumber((type(selfOrID) == "table" and id) or selfOrID)
+            local row = target and mockBagItems[target]
+            if row then return target, row[6], row[7], row[9], 0, row[12], row[13] end
             return nil
         end
         -- Provide slot size via C_TooltipInfo for custom Reagent Satchel (99001) and hyphenated 6-Slot Bag (99003)
@@ -6155,7 +6157,7 @@ function ForeverAlts:RunSelfTest()
                     faction = "Alliance", classFile = "WARRIOR", level = 40, realm = "Forever",
                     bags = {
                         carried = MakeCarried(10, 10, 10, 0, 0), -- 1 missing carried bag, 0 reagent
-                        bankBags = MakeBank(0, 0),
+                        bankBags = MakeBank(14, 14),
                     },
                     professions = { primary = { { name = "Mining", rank = 150 } }, secondary = {} },
                 },
@@ -6165,7 +6167,7 @@ function ForeverAlts:RunSelfTest()
                     mailStreams = { exclude = true }, -- excluded from material streams, still receives missing/upgrade bags
                     bags = {
                         carried = MakeCarried(8, 8, 8, 0, 10), -- 1 missing carried bag, 10-slot reagent
-                        bankBags = MakeBank(0, 0),
+                        bankBags = MakeBank(14, 14),
                     },
                     professions = { primary = { { name = "Herbalism", rank = 75 } }, secondary = {} },
                 },
@@ -6268,6 +6270,8 @@ function ForeverAlts:RunSelfTest()
         bagDB.characters["HighMissing-Forever"].bags.carried = MakeCarried(14, 14, 14, 14, 0)
         bagDB.characters["LowMissing-Forever"].bags.carried = MakeCarried(14, 14, 14, 14, 10)
         bagDB.characters["MidUpgrade-Forever"].bags.carried = MakeCarried(14, 14, 14, 14, 20)
+        bagDB.characters["HighMissing-Forever"].bags.bankBags = MakeBank(0, 0)
+        bagDB.characters["LowMissing-Forever"].bags.bankBags = MakeBank(0, 0)
         inv[0] = { { id = 4245, count = 1 } } -- 10-slot Small Silk Pack (smaller than 14 carried, fits bank!)
         local sumBankMissing = self:GetMailReadySummary()
         Assert(sumBankMissing.byRecipient["HighMissing"] ~= nil
