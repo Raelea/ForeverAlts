@@ -2025,8 +2025,27 @@ function ForeverAlts:RunSelfTest()
         Assert(mockTooltip.lines[1].left:find("%[ForeverAlts%]") ~= nil or mockTooltip.lines[1].left:find("%[CLIAlts%]") ~= nil, "AddInventoryInfoToTooltip: header contains '[ForeverAlts]'")
 
         -- Verify idempotency / deduplication (no stacking if invoked again on same draw)
+        local firstLineCount = #mockTooltip.lines
         self:AddInventoryInfoToTooltip(mockTooltip, 14047)
-        Assert(#mockTooltip.lines == 4, "AddInventoryInfoToTooltip: prevents duplicate lines on re-entry")
+        Assert(#mockTooltip.lines == firstLineCount, "AddInventoryInfoToTooltip: prevents duplicate lines on re-entry")
+        Assert(mockTooltip.lines[firstLineCount].left:find("outdated") ~= nil,
+            "AddInventoryInfoToTooltip: legacy snapshots warn that counts may be outdated")
+
+        local noItemTip = { lines = {}, AddDoubleLine = function(tip, left, right)
+            table.insert(tip.lines, { left = left, right = right })
+        end }
+        self:AddInventoryInfoToTooltip(noItemTip, 999999)
+        Assert(#noItemTip.lines == 0,
+            "AddInventoryInfoToTooltip: uncertain inventory does not add warnings to unrelated items")
+
+        for _, character in pairs(testInvDB.characters) do
+            character.inventoryFreshness = { bags = true, bank = true }
+        end
+        local _, _, _, fresh = self:GetItemInventorySummary(14047)
+        Assert(fresh == false, "GetItemInventorySummary: refreshed snapshots have a reliable total")
+        testInvDB.characters["CharB-Realm1"].inventoryFreshness.bank = false
+        local _, _, _, uncertainTotal = self:GetItemInventorySummary(2447)
+        Assert(uncertainTotal == true, "GetItemInventorySummary: missing item on uncertain alt marks total uncertain")
 
         -- 17f. Settings toggle showInventoryTooltips = false disables tooltip lines
         ForeverAltsDB.settings.showInventoryTooltips = false

@@ -1670,22 +1670,29 @@ end
 -- ----------------------------------------------------------------------------
 -- Cross-Character Inventory Scanner & Query API (Feature 6)
 -- ----------------------------------------------------------------------------
-function ForeverAlts:GetContainerItemData(bagID, slot)
+function ForeverAlts:GetContainerItemData(bagID, slot, requireComplete)
     local id = nil
     local count = 1
     local link = nil
+    local hasCount, occupied = false, false
 
     if C_Container and C_Container.GetContainerItemInfo then
         local info = C_Container.GetContainerItemInfo(bagID, slot)
         if info then
+            occupied = true
             id = info.itemID
+            hasCount = type(info.stackCount) == "number"
             count = info.stackCount or 1
             link = info.hyperlink
         end
     elseif GetContainerItemInfo then
         local _, c, _, _, _, _, l = GetContainerItemInfo(bagID, slot)
+        occupied = c ~= nil or l ~= nil
+        hasCount = type(c) == "number"
         if c then count = c end
         if l then link = l end
+    elseif requireComplete then
+        error("Container item information is unavailable")
     end
 
     if not link and GetContainerItemLink then
@@ -1700,18 +1707,25 @@ function ForeverAlts:GetContainerItemData(bagID, slot)
         id = tonumber(link:match("item:(%d+)"))
     end
 
+    if requireComplete and ((occupied and not id) or (id and not hasCount)) then
+        error("Incomplete container item information")
+    end
+
     if link or id then
         return id, (count or 1), link
     end
     return nil, 0, nil
 end
 
-function ForeverAlts:GetNumContainerSlots(bagID)
+function ForeverAlts:GetNumContainerSlots(bagID, preserveUnavailable)
     if C_Container and C_Container.GetContainerNumSlots then
-        return C_Container.GetContainerNumSlots(bagID) or 0
+        local slots = C_Container.GetContainerNumSlots(bagID)
+        if slots ~= nil or preserveUnavailable then return slots end
     elseif GetContainerNumSlots then
-        return GetContainerNumSlots(bagID) or 0
+        local slots = GetContainerNumSlots(bagID)
+        if slots ~= nil or preserveUnavailable then return slots end
     end
+    if preserveUnavailable then return nil end
     return 0
 end
 
@@ -1860,12 +1874,7 @@ function ForeverAlts:CollectBagMetadata(existingBags, forceScanBank)
         lastScan = prev.lastScan,
     }
 
-    local isBankOpen
-    if forceScanBank ~= nil then
-        isBankOpen = (forceScanBank == true)
-    else
-        isBankOpen = (self.isBankOpen == true)
-    end
+    local isBankOpen = forceScanBank ~= false and self.isBankOpen == true and not self.inventoryBankPending
 
     -- 1. Scan equipped carried bags (Backpack + 4 bag slots + Reagent bag slot)
     local newCarried = {}
@@ -2247,72 +2256,101 @@ function ForeverAlts:GetRosterBagMetrics(chars, bankMode)
 end
 
 function ForeverAlts:CollectInventory(existingInventory, forceScanBank)
-    local inventory = {}
-    local isBankOpen = forceScanBank
-    if isBankOpen == nil then
-        isBankOpen = (self.isBankOpen == true)
-    end
-
-    local newBag = {}
+    local inventory, newBag = {}, {}
+    local requestedBank = forceScanBank
+    if requestedBank == nil then requestedBank = (self.isBankOpen == true and not self.inventoryBankPending) end
     local firstBag, lastBag = self:GetCarriedBagBounds()
-    local bagOK = pcall(function()
-        for bag = firstBag, lastBag do
-            local numSlots = self:GetNumContainerSlots(bag)
-            for slot = 1, numSlots do
-                local itemID, count = self:GetContainerItemData(bag, slot)
-                if itemID and count and count > 0 then
-                    newBag[itemID] = (newBag[itemID] or 0) + count
-                end
+    local function scanContainer(target, bag, required)
+        local slots = self:GetNumContainerSlots(bag, true)
+        if type(slots) ~= "number" or slots < 0 or slots % 1 ~= 0 or (required and slots == 0) then
+            error("Container is unavailable: " .. tostring(bag))
+        end
+        -- Zero can mean an unequipped bag or an inaccessible equipped bag.
+        -- Preserve the old snapshot unless the client can distinguish them.
+        if slots == 0 and bag > 0 then
+            if not (C_Container and C_Container.ContainerIDToInventoryID and GetInventoryItemID) then
+                error("Cannot verify empty container: " .. tostring(bag))
+            end
+            local inventoryID = C_Container.ContainerIDToInventoryID(bag)
+            if type(inventoryID) ~= "number" or inventoryID <= 0 then
+                error("Cannot identify container: " .. tostring(bag))
+            end
+            if GetInventoryItemID("player", inventoryID) then
+                error("Equipped container is unavailable: " .. tostring(bag))
             end
         end
+        for slot = 1, slots do
+            local itemID, count, link = self:GetContainerItemData(bag, slot, true)
+            if (link and not itemID) or (itemID and (type(count) ~= "number" or count <= 0)) then
+                error("Incomplete item data")
+            end
+            if itemID then target[itemID] = (target[itemID] or 0) + count end
+        end
+    end
+    local bagOK = pcall(function()
+        for bag = firstBag, lastBag do
+            scanContainer(newBag, bag, bag == firstBag)
+        end
     end)
-    if not bagOK then newBag = nil end
-
     local newBank = nil
     local bankOK = false
-    if isBankOpen then
+    if requestedBank and self.isBankOpen == true then
         newBank = {}
         bankOK = pcall(function()
             local bankIDs, tabsValid = self:GetCharacterBankContainerIDs()
-            if not tabsValid then
-                error("Bank containers are unavailable")
-            end
+            if not tabsValid then error("Bank containers are unavailable") end
             for _, bag in ipairs(bankIDs) do
-                local numSlots = self:GetNumContainerSlots(bag)
-                for slot = 1, numSlots do
-                    local itemID, count = self:GetContainerItemData(bag, slot)
-                    if itemID and count and count > 0 then
-                        newBank[itemID] = (newBank[itemID] or 0) + count
-                    end
-                end
+                scanContainer(newBank, bag, bag == Enum.BagIndex.CharacterBankTab_1)
             end
         end)
-        if not bankOK then newBank = nil end
     end
-
-    -- Merge bag and bank (preserve existing counts when a scan fails or is skipped)
+    if not bagOK then newBag = nil end
+    if not bankOK then newBank = nil end
     local allIDs = {}
     for id in pairs(existingInventory or {}) do allIDs[id] = true end
     for id in pairs(newBag or {}) do allIDs[id] = true end
     for id in pairs(newBank or {}) do allIDs[id] = true end
-
     for id in pairs(allIDs) do
         local old = existingInventory and existingInventory[id]
         if type(old) ~= "table" then old = {} end
         local b = newBag and (newBag[id] or 0) or (old.bag or 0)
         local k = newBank and (newBank[id] or 0) or (old.bank or 0)
         if b > 0 or k > 0 then
-            inventory[id] = {
-                bag = (b > 0) and b or nil,
-                bank = (k > 0) and k or nil,
-            }
+            inventory[id] = { bag = (b > 0) and b or nil, bank = (k > 0) and k or nil }
         end
     end
+    return inventory, bankOK, bagOK, requestedBank
+end
 
-    return inventory, bankOK
+function ForeverAlts:MarkInventoryUncertain(bags, bank)
+    local char = ForeverAltsDB and ForeverAltsDB.characters and ForeverAltsDB.characters[self.curPlayerKey]
+    if not char then return end
+    if type(char.inventoryFreshness) ~= "table" then char.inventoryFreshness = {} end
+    if bags then char.inventoryFreshness.bags = false end
+    if bank then char.inventoryFreshness.bank = false end
+end
+
+function ForeverAlts:CollectCharacterInventory(char, scanBank)
+    local ok, inv, bankOK, bagOK, requestedBank = pcall(self.CollectInventory, self, char.inventory, scanBank)
+    if not ok or type(inv) ~= "table" then
+        self:MarkInventoryUncertain(true, scanBank ~= false and self.isBankOpen == true)
+        if self.RecordCollectionError then
+            self:RecordCollectionError(self.curPlayerKey, "CollectInventory", ok and "Collector did not return a table" or inv)
+        end
+        return
+    end
+    char.inventory = inv
+    if type(char.inventoryFreshness) ~= "table" then char.inventoryFreshness = {} end
+    if bagOK ~= nil then char.inventoryFreshness.bags = bagOK == true end
+    if requestedBank then char.inventoryFreshness.bank = bankOK == true end
+    if bankOK then
+        char.bankScanned = true
+        char.bankLastScan = time()
+    end
 end
 
 function ForeverAlts:ScanCurrentInventory(scanBank)
+    if self.inventoryScanPending then return end
     if not ForeverAltsDB or not ForeverAltsDB.characters then return end
     local curKey = self.curPlayerKey
     if not curKey then
@@ -2324,22 +2362,16 @@ function ForeverAlts:ScanCurrentInventory(scanBank)
     local char = ForeverAltsDB.characters[curKey]
     if not char then return end
 
-    local inv, wasBankScanned = self:CollectInventory(char.inventory, scanBank)
-    char.inventory = inv
-    local bagMeta = self:CollectBagMetadata(char.bags, scanBank)
-    char.bags = bagMeta
-    if wasBankScanned or (bagMeta and bagMeta.bankScanned) then
-        char.bankScanned = true
-        char.bankLastScan = (bagMeta and bagMeta.bankLastScan) or time()
-    end
+    self:CollectCharacterInventory(char, scanBank)
+    local scanBankMetadata = scanBank ~= false and self.isBankOpen == true and not self.inventoryBankPending
+    char.bags = self:CollectBagMetadata(char.bags, scanBankMetadata)
 
     if cachedCurrentChar and cachedCurrentChar ~= char then
         cachedCurrentChar.inventory = char.inventory
         cachedCurrentChar.bags = char.bags
-        if wasBankScanned or (bagMeta and bagMeta.bankScanned) then
-            cachedCurrentChar.bankScanned = true
-            cachedCurrentChar.bankLastScan = char.bankLastScan
-        end
+        cachedCurrentChar.inventoryFreshness = char.inventoryFreshness
+        cachedCurrentChar.bankScanned = char.bankScanned
+        cachedCurrentChar.bankLastScan = char.bankLastScan
     end
 
     if self.UpdateMailAutoFillButton and SendMailFrame
@@ -2355,11 +2387,16 @@ function ForeverAlts:GetItemInventorySummary(targetItem)
     end
 
     local totalCount = 0
+    local uncertain = false
     local breakdown = {}
     local chars = self:GetCharactersList("name", true)
     local curKey = self.curPlayerKey
 
     for _, c in ipairs(chars) do
+        local freshness = type(c.inventoryFreshness) == "table" and c.inventoryFreshness or nil
+        local bagUncertain = not freshness or freshness.bags ~= true
+        local bankUncertain = not freshness or freshness.bank ~= true
+        if type(c.inventory) == "table" and (bagUncertain or bankUncertain) then uncertain = true end
         if c.inventory and c.inventory[itemID] then
             local inv = c.inventory[itemID]
             local b = inv.bag or 0
@@ -2376,12 +2413,14 @@ function ForeverAlts:GetItemInventorySummary(targetItem)
                     bag = b,
                     bank = k,
                     total = sum,
+                    bagUncertain = bagUncertain,
+                    bankUncertain = bankUncertain,
                 })
             end
         end
     end
 
-    return totalCount, breakdown, itemID
+    return totalCount, breakdown, itemID, uncertain
 end
 
 -- ----------------------------------------------------------------------------
@@ -2476,9 +2515,17 @@ function ForeverAlts:PrintCollectionDiagnostics(query)
     self:InitDB()
     self:Print("--- Recorded character snapshots (diagnostics build " .. self.SNAPSHOT_BUILD .. "; timestamps are server time) ---")
     for key, char in pairs(ForeverAltsDB.characters) do
+        local freshness = type(char.inventoryFreshness) == "table" and char.inventoryFreshness or {}
+        local function freshnessLabel(value)
+            if value == true then return "fresh" end
+            if value == false then return "may be outdated" end
+            return "unknown"
+        end
         self:Print(string.format("%s: level=%s XP=%s rested=%s updated=%s logout=%s clean=%s",
             key, tostring(char.level), tostring(char.xp), tostring(char.restedXP), tostring(char.lastUpdate),
             tostring(char.logoutTime), tostring(char.cleanLogout)))
+        self:Print(string.format("  Inventory: bags=%s; bank=%s",
+            freshnessLabel(freshness.bags), freshnessLabel(freshness.bank)))
     end
     local errors = ForeverAltsDB.collectionErrors or {}
     if #errors == 0 then self:Print("No collection failures recorded.") end
@@ -2705,6 +2752,7 @@ function ForeverAlts:CollectCurrentCharacter(isLogout, force, reason)
         sentMailOldestAt = (existing and existing.sentMailOldestAt) or nil,
         inventory = (existing and existing.inventory) or {},
         bags = (existing and existing.bags) or (cachedCurrentChar and cachedCurrentChar.bags),
+        inventoryFreshness = existing and existing.inventoryFreshness,
         dungeonQuests = (existing and existing.dungeonQuests) or {},
         activeQuests = (existing and existing.activeQuests) or {},
         bankScanned = (existing and existing.bankScanned) or false,
@@ -2741,8 +2789,10 @@ function ForeverAlts:CollectCurrentCharacter(isLogout, force, reason)
         charData.knownRecipes = CollectCharacterField(self, charKey, "CollectKnownRecipes", charData.knownRecipes)
         charData.lockouts = CollectCharacterField(self, charKey, "CollectLockouts", charData.lockouts)
         charData.watchlistCounts = CollectCharacterField(self, charKey, "CollectWatchlistCounts", charData.watchlistCounts)
-        charData.inventory = CollectCharacterField(self, charKey, "CollectInventory", charData.inventory)
-        charData.bags = CollectCharacterField(self, charKey, "CollectBagMetadata", charData.bags)
+        if not self.inventoryScanPending then
+            self:CollectCharacterInventory(charData)
+            charData.bags = CollectCharacterField(self, charKey, "CollectBagMetadata", charData.bags)
+        end
         charData.dungeonQuests = CollectCharacterField(self, charKey, "CollectDungeonQuests", charData.dungeonQuests)
         charData.activeQuests = CollectCharacterField(self, charKey, "CollectActiveDungeonQuests", charData.activeQuests)
     end

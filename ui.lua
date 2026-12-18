@@ -9535,9 +9535,9 @@ function ForeverAlts:AddInventoryInfoToTooltip(tooltip, itemID)
         local didAdd = false
 
         if showCounts then
-            local totalCount, breakdown = self:GetItemInventorySummary(itemID)
+            local totalCount, breakdown, _, uncertain = self:GetItemInventorySummary(itemID)
             if totalCount > 0 and breakdown and #breakdown > 0 then
-                tooltip:AddDoubleLine("|cff00ff66[ForeverAlts] Alts with Item:|r", string.format("|cffffffffTotal: %d|r", totalCount))
+                tooltip:AddDoubleLine("|cff00ff66[ForeverAlts] Alts with Item:|r", string.format("|cffffffffTotal: %d%s|r", totalCount, uncertain and "*" or ""))
                 for _, entry in ipairs(breakdown) do
                     local _, _, _, colorHex = self:GetClassColor(entry.classFile)
                     colorHex = colorHex or "ffffff"
@@ -9557,8 +9557,20 @@ function ForeverAlts:AddInventoryInfoToTooltip(tooltip, itemID)
                         countDetail = string.format("%d (Bank)", entry.bank)
                     end
 
+                    if entry.bagUncertain and entry.bankUncertain then
+                        countDetail = countDetail .. " [Bags/Bank ?]"
+                    elseif entry.bagUncertain then
+                        countDetail = countDetail .. " [Bags ?]"
+                    elseif entry.bankUncertain then
+                        countDetail = countDetail .. " [Bank ?]"
+                    end
+
                     tooltip:AddDoubleLine("  " .. nameStr, string.format("|cffffd700%s|r", countDetail))
                 end
+                didAdd = true
+            end
+            if uncertain and totalCount > 0 then
+                tooltip:AddDoubleLine("|cffffcc00[ForeverAlts] Counts may be outdated.|r", "|cffffcc00Log in / visit bank to refresh.|r")
                 didAdd = true
             end
         end

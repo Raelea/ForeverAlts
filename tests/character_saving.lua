@@ -302,5 +302,250 @@ Test("a genuine exhausted pool clears saved rested XP during live gameplay", fun
     assert(f.char().restedXP == 0, "logout must not resurrect a depleted pool")
 end)
 
+local function InventoryFixture()
+    local f = Fixture()
+    f.timers = {}
+    f.bagCount, f.bankCount = 9, 5
+    f.C_Container = { ContainerIDToInventoryID = function(id) return id + 100 end }
+    f.GetInventoryItemID = function() return nil end
+    f.addon.GetNumContainerSlots = function(_, id)
+        if id == 0 or id == -1 then return 2 end
+        return 0
+    end
+    f.containerReader = f.addon.GetContainerItemData
+    f.addon.GetContainerItemData = function(_, id, slot)
+        if slot == 1 and id == 0 and f.bagCount > 0 then return 12037, f.bagCount end
+        if slot == 1 and id == -1 and f.bankCount > 0 then return 12037, f.bankCount end
+        return nil, 0
+    end
+    f.char().inventory = { [12037] = { bag = 9, bank = 5 } }
+    f.char().inventoryFreshness = { bags = true, bank = true }
+    return f
+end
+
+Test("incomplete occupied slot information preserves previous bag contents", function()
+    local f = InventoryFixture()
+    f.addon.GetContainerItemData = f.containerReader
+    f.C_Container = { GetContainerItemInfo = function(id, slot)
+        if id == 0 and slot == 1 then return { itemID = 12037 } end
+    end }
+    f.addon:ScanCurrentInventory(false)
+    assert(f.char().inventory[12037].bag == 9 and f.char().inventoryFreshness.bags == false)
+end)
+
+Test("pending bank transfer on close preserves bank and marks it uncertain", function()
+    local f = InventoryFixture()
+    f.event("BANKFRAME_OPENED")
+    f.timers[1]()
+    f.bagCount, f.bankCount = 8, 6
+    f.event("PLAYERBANKSLOTS_CHANGED", 1)
+    f.event("BAG_UPDATE_DELAYED")
+    assert(f.char().inventoryFreshness.bank == false)
+    f.event("BANKFRAME_CLOSED")
+    for i = 2, #f.timers do f.timers[i]() end -- invalidated callbacks, then bags only
+    assert(f.char().inventory[12037].bag == 8 and f.char().inventory[12037].bank == 5)
+    assert(f.char().inventoryFreshness.bags == true and f.char().inventoryFreshness.bank == false)
+    f.event("BANKFRAME_OPENED")
+    f.timers[#f.timers]()
+    assert(f.char().inventory[12037].bank == 6 and f.char().inventoryFreshness.bank == true)
+end)
+
+Test("old callback cannot execute during a new bank session", function()
+    local f = InventoryFixture()
+    f.event("BANKFRAME_OPENED")
+    f.event("BANKFRAME_CLOSED")
+    f.bankCount = 6
+    f.event("BANKFRAME_OPENED")
+    f.timers[1]()
+    f.timers[2]()
+    assert(f.char().inventory[12037].bank == 5 and f.char().inventoryFreshness.bank == false)
+    f.timers[3]()
+    assert(f.char().inventory[12037].bank == 6 and f.char().inventoryFreshness.bank == true)
+end)
+
+Test("bank event while closed cannot initiate a bank read", function()
+    local f = InventoryFixture()
+    f.event("PLAYERBANKSLOTS_CHANGED", 1)
+    assert(f.char().inventoryFreshness.bank == false and #f.timers == 0)
+    f.addon:ScanCurrentInventory(true)
+    assert(f.char().inventory[12037].bank == 5 and f.char().inventoryFreshness.bank == false)
+end)
+
+Test("direct scans cannot clear freshness while a newer update is pending", function()
+    local f = InventoryFixture()
+    f.event("BAG_UPDATE_DELAYED")
+    f.addon:ScanCurrentInventory(false)
+    assert(f.addon.inventoryScanPending and f.char().inventoryFreshness.bags == false)
+    f.bagCount = 8
+    f.event("PLAYER_LOGOUT")
+    assert(f.char().inventory[12037].bag == 9 and f.char().inventoryFreshness.bags == false)
+end)
+
+Test("pending direct scans defer until the scheduled update", function()
+    local f = InventoryFixture()
+    f.event("BAG_UPDATE_DELAYED")
+    f.bagCount = 8
+    f.addon:ScanCurrentInventory(false)
+    assert(f.char().inventory[12037].bag == 9 and f.char().inventoryFreshness.bags == false)
+    f.timers[1]()
+    assert(f.char().inventory[12037].bag == 8 and f.char().inventoryFreshness.bags == true)
+end)
+
+for _, failingBank in ipairs({ false, true }) do
+    Test("partial " .. (failingBank and "bank" or "bag") .. " failure preserves that snapshot", function()
+        local f = InventoryFixture()
+        f.addon.isBankOpen = true
+        f.bagCount, f.bankCount = 8, 6
+        local get = f.addon.GetContainerItemData
+        f.addon.GetContainerItemData = function(self, id, slot)
+            if slot == 2 and ((id == -1 and failingBank) or (id == 0 and not failingBank)) then error("injected") end
+            return get(self, id, slot)
+        end
+        f.addon:ScanCurrentInventory(true)
+        assert(f.char().inventory[12037].bag == (failingBank and 8 or 9))
+        assert(f.char().inventory[12037].bank == (failingBank and 5 or 6))
+        assert(f.char().inventoryFreshness.bags == failingBank)
+        assert(f.char().inventoryFreshness.bank == not failingBank)
+    end)
+end
+
+Test("empty accessible bank clears old bank counts", function()
+    local f = InventoryFixture()
+    f.addon.isBankOpen = true
+    f.bankCount = 0
+    f.addon:ScanCurrentInventory(true)
+    assert(f.char().inventory[12037].bag == 9 and f.char().inventory[12037].bank == nil)
+    assert(f.char().inventoryFreshness.bank == true)
+end)
+
+Test("zero-slot main bank preserves old bank counts", function()
+    local f = InventoryFixture()
+    f.addon.isBankOpen = true
+    f.addon.GetNumContainerSlots = function(_, id) return id == 0 and 2 or 0 end
+    f.addon:ScanCurrentInventory(true)
+    assert(f.char().inventory[12037].bank == 5 and f.char().inventoryFreshness.bank == false)
+end)
+
+Test("unavailable optional bank container preserves old counts", function()
+    local f = InventoryFixture()
+    f.addon.isBankOpen = true
+    f.addon.GetNumContainerSlots = function(_, id)
+        if id == 6 then return nil end
+        if id == 0 or id == -1 then return 2 end
+        return 0
+    end
+    f.bankCount = 6
+    f.addon:ScanCurrentInventory(true)
+    assert(f.char().inventory[12037].bank == 5 and f.char().inventoryFreshness.bank == false)
+end)
+
+Test("zero-slot bank bag without equipment mapping preserves the bank snapshot", function()
+    local f = InventoryFixture()
+    f.addon.isBankOpen = true
+    f.bankCount = 0
+    f.C_Container = {}
+    f.addon:ScanCurrentInventory(true)
+    assert(f.char().inventory[12037].bank == 5 and f.char().inventoryFreshness.bank == false)
+end)
+
+Test("zero-slot bank bag with unknown inventory ID remains uncertain", function()
+    local f = InventoryFixture()
+    f.addon.isBankOpen = true
+    f.bankCount = 0
+    f.C_Container.ContainerIDToInventoryID = function() return nil end
+    f.addon:ScanCurrentInventory(true)
+    assert(f.char().inventory[12037].bank == 5 and f.char().inventoryFreshness.bank == false)
+end)
+
+Test("zero slots on an equipped bank bag preserve the bank snapshot", function()
+    local f = InventoryFixture()
+    f.addon.isBankOpen = true
+    f.C_Container = { ContainerIDToInventoryID = function(id) return id + 100 end }
+    f.GetInventoryItemID = function(_, id) if id == 106 then return 999 end end
+    f.bankCount = 6
+    f.addon:ScanCurrentInventory(true)
+    assert(f.char().inventory[12037].bank == 5 and f.char().inventoryFreshness.bank == false)
+    f.GetInventoryItemID = function() return nil end
+    f.addon:ScanCurrentInventory(true)
+    assert(f.char().inventory[12037].bank == 6 and f.char().inventoryFreshness.bank == true)
+end)
+
+Test("later inventory events restart the quiet period", function()
+    local f = InventoryFixture()
+    f.event("BANKFRAME_OPENED")
+    f.timers[1]()
+    f.event("PLAYERBANKSLOTS_CHANGED", 1)
+    f.event("PLAYERBANKSLOTS_CHANGED", 1)
+    f.bankCount = 6
+    f.timers[2]()
+    assert(f.char().inventory[12037].bank == 5 and f.char().inventoryFreshness.bank == false)
+    f.timers[3]()
+    assert(f.char().inventory[12037].bank == 6 and f.char().inventoryFreshness.bank == true)
+end)
+
+Test("reload while a bank update is pending persists uncertainty", function()
+    local f = InventoryFixture()
+    f.event("BANKFRAME_OPENED")
+    f.timers[1]()
+    f.bagCount, f.bankCount = 8, 6
+    f.event("PLAYERBANKSLOTS_CHANGED", 1)
+    f.event("BAG_UPDATE_DELAYED")
+    f.event("BANKFRAME_CLOSED")
+    f.event("PLAYER_LOGOUT")
+    assert(f.char().inventoryFreshness.bank == false and f.char().inventoryFreshness.bags == false)
+    assert(f.char().inventory[12037].bank == 5 and f.char().inventory[12037].bag == 9)
+    f.addon:ScanCurrentInventory(false)
+    assert(f.char().inventory[12037].bag == 9 and f.char().inventoryFreshness.bags == false)
+end)
+
+Test("fresh session retains bank uncertainty and updates only the bags", function()
+    local old = InventoryFixture()
+    old.event("BANKFRAME_OPENED")
+    old.timers[1]()
+    old.event("PLAYERBANKSLOTS_CHANGED", 1)
+    old.event("BAG_UPDATE_DELAYED")
+    old.event("BANKFRAME_CLOSED")
+    old.event("PLAYER_LOGOUT")
+    local saved = old.ForeverAltsDB
+
+    local fresh = InventoryFixture()
+    fresh.ForeverAltsDB = saved
+    fresh.bagCount = 8
+    fresh.addon:CacheCurrentPlayer()
+    fresh.addon:CollectCurrentCharacter(false, true)
+    assert(fresh.char().inventory[12037].bag == 8 and fresh.char().inventory[12037].bank == 5)
+    assert(fresh.char().inventoryFreshness.bags == true and fresh.char().inventoryFreshness.bank == false)
+end)
+
+Test("logout immediately after a clean bank close conservatively marks bank uncertain", function()
+    local f = InventoryFixture()
+    f.event("BANKFRAME_OPENED")
+    f.timers[1]()
+    f.event("BANKFRAME_CLOSED")
+    f.event("PLAYER_LOGOUT")
+    assert(f.char().inventory[12037].bank == 5 and f.char().inventoryFreshness.bank == false)
+end)
+
+Test("character snapshots do not clear a pending bank update", function()
+    local f = InventoryFixture()
+    f.event("BANKFRAME_OPENED")
+    f.timers[1]()
+    f.event("PLAYERBANKSLOTS_CHANGED", 1)
+    f.addon:CollectCurrentCharacter(false, true)
+    assert(f.char().inventoryFreshness.bank == false and f.char().inventory[12037].bank == 5)
+end)
+
+Test("diagnostics identify uncertain snapshots even when an item is absent", function()
+    local f = InventoryFixture()
+    f.char().inventory = {}
+    f.char().inventoryFreshness.bank = false
+    local lines = {}
+    f.addon.Print = function(_, message) table.insert(lines, message) end
+    f.addon:PrintCollectionDiagnostics()
+    local output = table.concat(lines, "\n")
+    assert(output:find("Test Bear", 1, true))
+    assert(output:find("Inventory: bags=fresh; bank=may be outdated", 1, true))
+end)
+
 print(string.format("Character saving regressions: %d passed, %d failed", passed, failed))
 assert(failed == 0, "Character saving regressions failed")

@@ -87,6 +87,7 @@ globals = {
 
     -- WoW Player & Character APIs
     "GetTime",
+    "GetInventoryItemID",
     "GetXPExhaustion",
     "UnitXPMax",
     "UnitXP",
