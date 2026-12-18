@@ -306,22 +306,102 @@ local function InventoryFixture()
     local f = Fixture()
     f.timers = {}
     f.bagCount, f.bankCount = 9, 5
+    f.Enum = { BagIndex = { Backpack = 0, ReagentBag = 5, CharacterBankTab_1 = 6, CharacterBankTab_9 = 14 },
+        BankType = { Character = 0 } }
+    f.bankIDs = { 6 }
+    f.C_Bank = {
+        FetchPurchasedBankTabIDs = function() return f.bankIDs end,
+        FetchNumPurchasedBankTabs = function() return #f.bankIDs end,
+    }
     f.C_Container = { ContainerIDToInventoryID = function(id) return id + 100 end }
     f.GetInventoryItemID = function() return nil end
     f.addon.GetNumContainerSlots = function(_, id)
-        if id == 0 or id == -1 then return 2 end
+        if id == 0 or id == 6 then return 2 end
         return 0
     end
     f.containerReader = f.addon.GetContainerItemData
     f.addon.GetContainerItemData = function(_, id, slot)
         if slot == 1 and id == 0 and f.bagCount > 0 then return 12037, f.bagCount end
-        if slot == 1 and id == -1 and f.bankCount > 0 then return 12037, f.bankCount end
+        if slot == 1 and id == 6 and f.bankCount > 0 then return 12037, f.bankCount end
         return nil, 0
     end
     f.char().inventory = { [12037] = { bag = 9, bank = 5 } }
     f.char().inventoryFreshness = { bags = true, bank = true }
     return f
 end
+
+Test("reagent bag and bank use distinct Forever container IDs", function()
+    local f = InventoryFixture()
+    f.addon.isBankOpen = true
+    local getSlots = f.addon.GetNumContainerSlots
+    local getItem = f.addon.GetContainerItemData
+    f.addon.GetNumContainerSlots = function(self, id)
+        assert(id >= 0, "negative containers must not be scanned")
+        if id == 5 then return 1 end
+        return getSlots(self, id)
+    end
+    f.addon.GetContainerItemData = function(self, id, slot)
+        if id == 5 then return 2447, 5 end
+        if id == 6 and slot == 1 then return 2447, 51 end
+        return getItem(self, id, slot)
+    end
+    f.addon:ScanCurrentInventory(true)
+    assert(f.char().inventory[2447].bag == 5 and f.char().inventory[2447].bank == 51)
+    assert(f.char().inventoryFreshness.bags and f.char().inventoryFreshness.bank)
+end)
+
+Test("all purchased bank IDs are scanned, including the last bank bag", function()
+    local f = InventoryFixture()
+    f.addon.isBankOpen = true
+    f.bankIDs = { 6, 14 }
+    local getSlots = f.addon.GetNumContainerSlots
+    local getItem = f.addon.GetContainerItemData
+    f.addon.GetNumContainerSlots = function(self, id)
+        if id >= 7 and id <= 13 then error("unowned bank container was scanned") end
+        if id == 14 then return 1 end
+        return getSlots(self, id)
+    end
+    f.addon.GetContainerItemData = function(self, id, slot)
+        if id == 14 then return 2589, 7 end
+        return getItem(self, id, slot)
+    end
+    f.addon:ScanCurrentInventory(true)
+    assert(f.char().inventory[2589].bank == 7 and f.char().inventoryFreshness.bank)
+end)
+
+Test("reagent bag updates while closed bank keeps its saved snapshot", function()
+    local f = InventoryFixture()
+    f.C_Bank.FetchPurchasedBankTabIDs = function() error("bank was read while closed") end
+    local getSlots = f.addon.GetNumContainerSlots
+    local getItem = f.addon.GetContainerItemData
+    f.addon.GetNumContainerSlots = function(self, id)
+        if id == 5 then return 1 end
+        return getSlots(self, id)
+    end
+    f.addon.GetContainerItemData = function(self, id, slot)
+        if id == 5 then return 12037, 5 end
+        return getItem(self, id, slot)
+    end
+    f.addon:ScanCurrentInventory(false)
+    assert(f.char().inventory[12037].bag == 14 and f.char().inventory[12037].bank == 5)
+    assert(f.char().inventoryFreshness.bags and f.char().inventoryFreshness.bank)
+end)
+
+Test("incomplete or invalid bank ID lists preserve the bank snapshot", function()
+    for _, ids in ipairs({ {}, { 7 }, { 6, 6 }, { 6, 5 }, { 6, 15 } }) do
+        local f = InventoryFixture()
+        f.addon.isBankOpen = true
+        f.bankIDs = ids
+        f.bankCount = 6
+        f.addon:ScanCurrentInventory(true)
+        assert(f.char().inventory[12037].bank == 5 and f.char().inventoryFreshness.bank == false)
+    end
+    local f = InventoryFixture()
+    f.addon.isBankOpen = true
+    f.C_Bank.FetchNumPurchasedBankTabs = function() return 2 end
+    f.addon:ScanCurrentInventory(true)
+    assert(f.char().inventory[12037].bank == 5 and f.char().inventoryFreshness.bank == false)
+end)
 
 Test("incomplete occupied slot information preserves previous bag contents", function()
     local f = InventoryFixture()
@@ -355,7 +435,7 @@ Test("quick bank visit without changes preserves freshness and skips stale callb
     local bankReads = 0
     local getSlots = f.addon.GetNumContainerSlots
     f.addon.GetNumContainerSlots = function(self, id)
-        if id == -1 then bankReads = bankReads + 1 end
+        if id == 6 then bankReads = bankReads + 1 end
         return getSlots(self, id)
     end
     f.event("BANKFRAME_OPENED")
@@ -423,7 +503,7 @@ for _, failingBank in ipairs({ false, true }) do
         f.bagCount, f.bankCount = 8, 6
         local get = f.addon.GetContainerItemData
         f.addon.GetContainerItemData = function(self, id, slot)
-            if slot == 2 and ((id == -1 and failingBank) or (id == 0 and not failingBank)) then error("injected") end
+            if slot == 2 and ((id == 6 and failingBank) or (id == 0 and not failingBank)) then error("injected") end
             return get(self, id, slot)
         end
         f.addon:ScanCurrentInventory(true)
@@ -455,10 +535,11 @@ Test("unavailable optional bank container preserves old counts", function()
     local f = InventoryFixture()
     f.addon.isBankOpen = true
     f.addon.GetNumContainerSlots = function(_, id)
-        if id == 6 then return nil end
-        if id == 0 or id == -1 then return 2 end
+        if id == 7 then return nil end
+        if id == 0 or id == 6 then return 2 end
         return 0
     end
+    f.bankIDs = { 6, 7 }
     f.bankCount = 6
     f.addon:ScanCurrentInventory(true)
     assert(f.char().inventory[12037].bank == 5 and f.char().inventoryFreshness.bank == false)
@@ -468,7 +549,8 @@ Test("zero-slot bank bag without equipment mapping preserves the bank snapshot",
     local f = InventoryFixture()
     f.addon.isBankOpen = true
     f.bankCount = 0
-    f.C_Container = {}
+    f.bankIDs = { 6, 7 }
+    f.C_Container.ContainerIDToInventoryID = function(id) if id ~= 7 then return id + 100 end end
     f.addon:ScanCurrentInventory(true)
     assert(f.char().inventory[12037].bank == 5 and f.char().inventoryFreshness.bank == false)
 end)
@@ -477,7 +559,8 @@ Test("zero-slot bank bag with unknown inventory ID remains uncertain", function(
     local f = InventoryFixture()
     f.addon.isBankOpen = true
     f.bankCount = 0
-    f.C_Container.ContainerIDToInventoryID = function() return nil end
+    f.bankIDs = { 6, 7 }
+    f.C_Container.ContainerIDToInventoryID = function(id) if id == 7 then return 0 end return id + 100 end
     f.addon:ScanCurrentInventory(true)
     assert(f.char().inventory[12037].bank == 5 and f.char().inventoryFreshness.bank == false)
 end)
@@ -485,8 +568,8 @@ end)
 Test("zero slots on an equipped bank bag preserve the bank snapshot", function()
     local f = InventoryFixture()
     f.addon.isBankOpen = true
-    f.C_Container = { ContainerIDToInventoryID = function(id) return id + 100 end }
-    f.GetInventoryItemID = function(_, id) if id == 106 then return 999 end end
+    f.bankIDs = { 6, 7 }
+    f.GetInventoryItemID = function(_, id) if id == 107 then return 999 end end
     f.bankCount = 6
     f.addon:ScanCurrentInventory(true)
     assert(f.char().inventory[12037].bank == 5 and f.char().inventoryFreshness.bank == false)
