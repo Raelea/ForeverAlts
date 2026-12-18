@@ -2116,6 +2116,9 @@ function ForeverAlts:RunSelfTest()
         local oldGetSlots = self.GetNumContainerSlots
         local oldGetItem = self.GetContainerItemData
         local oldBank = C_Bank
+        local oldBankOpen, oldBankPending = self.isBankOpen, self.inventoryBankPending
+        local oldContainerToInventory = C_Container.ContainerIDToInventoryID
+        local oldInventoryItemID = GetInventoryItemID
         local mockTabIDs = { 6, 7 }
         local mockNumTabs = 2
 
@@ -2139,6 +2142,9 @@ function ForeverAlts:RunSelfTest()
             FetchPurchasedBankTabIDs = function() return mockTabIDs end,
             FetchNumPurchasedBankTabs = function() return mockNumTabs end,
         }
+        C_Container.ContainerIDToInventoryID = function(bag) return bag + 100 end
+        GetInventoryItemID = function() return nil end
+        self.isBankOpen, self.inventoryBankPending = true, false
 
         local wfInv, wfBank = self:CollectInventory({}, true)
         Assert(wfBank == true, "CollectInventory: returns true when C_Bank returns valid Forever bank tabs")
@@ -2170,6 +2176,9 @@ function ForeverAlts:RunSelfTest()
 
         self.GetNumContainerSlots = oldGetSlots
         self.GetContainerItemData = oldGetItem
+        self.isBankOpen, self.inventoryBankPending = oldBankOpen, oldBankPending
+        C_Container.ContainerIDToInventoryID = oldContainerToInventory
+        GetInventoryItemID = oldInventoryItemID
         C_Bank = oldBank
     end
 
@@ -5766,6 +5775,7 @@ function ForeverAlts:RunSelfTest()
         local prevGetBankIDs = self.GetCharacterBankContainerIDs
         local prevGetNumBankSlots = GetNumBankSlots
         local prevBankDataFn = C_Bank and C_Bank.FetchPurchasedBankTabData
+        local prevBankOpen, prevBankPending = self.isBankOpen, self.inventoryBankPending
 
         ForeverAltsDB = {
             settings = { activeTab = 1, bagBankMode = "tabs" },
@@ -5787,6 +5797,7 @@ function ForeverAlts:RunSelfTest()
             end
         end
 
+        self.isBankOpen, self.inventoryBankPending = true, false
         local meta = self:CollectBagMetadata(nil, true)
         Assert(meta ~= nil and meta.carried ~= nil and #meta.carried == 6,
             "Bags: CollectBagMetadata collects 6 carried slots (BP + 4 bags + Reagent)")
@@ -5803,6 +5814,17 @@ function ForeverAlts:RunSelfTest()
         local closedMeta = self:CollectBagMetadata(meta, false)
         Assert(closedMeta.bankScanned == true and closedMeta.bankTabsTotal == 196 and #closedMeta.bankTabs == #meta.bankTabs,
             "Bags: Closed-bank scan preserves bankScanned and bankTabsTotal")
+
+        mockSlots[6], mockSlots[7] = 1, 1
+        self.isBankOpen = false
+        local forcedClosedMeta = self:CollectBagMetadata(meta, true)
+        Assert(forcedClosedMeta.bankTabsTotal == 196,
+            "Bags: A forced scan cannot replace bank metadata after closing")
+        self.isBankOpen, self.inventoryBankPending = true, true
+        local pendingMeta = self:CollectBagMetadata(meta, true)
+        Assert(pendingMeta.bankTabsTotal == 196,
+            "Bags: A pending bank update preserves the previous bank metadata")
+        self.inventoryBankPending = false
 
         -- 44b2. Quick bank open/close 0-slot guard preserves previously scanned bankTabs
         mockSlots[6], mockSlots[7] = 0, 0
@@ -5938,6 +5960,7 @@ function ForeverAlts:RunSelfTest()
         self.GetNumFreeContainerSlots = prevGetFreeSlots
         self.GetContainerBagInfo = prevGetBagInfo
         self.GetCharacterBankContainerIDs = prevGetBankIDs
+        self.isBankOpen, self.inventoryBankPending = prevBankOpen, prevBankPending
         GetNumBankSlots = prevGetNumBankSlots
         if C_Bank then C_Bank.FetchPurchasedBankTabData = prevBankDataFn end
         self.bagsFilter = prevFilter

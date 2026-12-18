@@ -507,7 +507,7 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
         ForeverAlts:UpdateWatchCounts()
         ForeverAlts:RequestRender()
 
-    elseif event == "PLAYERBANKSLOTS_CHANGED" then
+    elseif event == "PLAYERBANKSLOTS_CHANGED" or event == "PLAYERBANKBAGSLOTS_CHANGED" or event == "BANK_TABS_CHANGED" then
         -- Keep late updates shortly after closing; ignore unrelated closed-bank events.
         if ForeverAlts.isBankOpen ~= true then
             local sinceClose = lastBankCloseTime and GetTime() - lastBankCloseTime
@@ -515,17 +515,9 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
         end
         if ForeverAlts.isBankOpen == true then bankChangedDuringVisit = true end
         ForeverAlts:MarkInventoryUncertain(false, true,
-            "PLAYERBANKSLOTS_CHANGED: bank " .. (ForeverAlts.isBankOpen and "open" or "closed"),
-            BankEventContext(arg1), ForeverAlts.isBankOpen ~= true)
+            event .. ": bank " .. (ForeverAlts.isBankOpen and "open" or "closed"),
+            BankEventContext(event == "PLAYERBANKSLOTS_CHANGED" and arg1 or nil), ForeverAlts.isBankOpen ~= true)
         if ForeverAlts.isBankOpen == true then ForeverAlts:ScheduleInventoryScan(true) end
-        ForeverAlts:RequestRender()
-
-    elseif event == "PLAYERBANKBAGSLOTS_CHANGED" or event == "BANK_TABS_CHANGED" then
-        if ForeverAlts.isBankOpen == true then
-            bankChangedDuringVisit = true
-            ForeverAlts:MarkInventoryUncertain(false, true, event .. ": bank open")
-            ForeverAlts:ScheduleInventoryScan(true)
-        end
         ForeverAlts:RequestRender()
 
     elseif event == "BAG_UPDATE_DELAYED" or event == "BAG_UPDATE" or event == "PLAYER_EQUIPMENT_CHANGED" then

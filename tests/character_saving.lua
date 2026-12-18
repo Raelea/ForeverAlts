@@ -337,6 +337,43 @@ local function BeginInventorySession(f, isReload)
     f.event("PLAYER_ENTERING_WORLD", not isReload, isReload)
 end
 
+Test("failed bank inventory scans preserve the Bags and Bank metadata", function()
+    local f = InventoryFixture()
+    local getSlots = f.addon.GetNumContainerSlots
+    f.addon.isBankOpen = true
+    f.char().bags = { bankScanned = true, bankTabsTotal = 48, bankTabs = { { size = 48 } } }
+    f.addon.GetNumContainerSlots = function(self, id)
+        if id == 6 then return nil end
+        return getSlots(self, id)
+    end
+    f.addon:ScanCurrentInventory(true)
+    assert(f.char().inventoryFreshness.bank == false and f.char().inventory[12037].bank == 5)
+    assert(f.char().bags.bankTabsTotal == 48 and f.char().bags.bankTabs[1].size == 48)
+    f.addon:CollectCurrentCharacter(false, true)
+    assert(f.char().bags.bankTabsTotal == 48 and f.char().bags.bankTabs[1].size == 48)
+    f.addon.GetNumContainerSlots = getSlots
+    f.addon:ScanCurrentInventory(true)
+    assert(f.char().inventoryFreshness.bank == true and f.char().bags.bankTabsTotal == 2)
+end)
+
+for _, event in ipairs({ "PLAYERBANKBAGSLOTS_CHANGED", "BANK_TABS_CHANGED" }) do
+    Test(event .. " respects bank sessions and the recent-close window", function()
+        local f = InventoryFixture()
+        f.event(event, 0)
+        assert(f.char().inventoryFreshness.bank == true)
+        f.event("BANKFRAME_OPENED")
+        f.event(event, 0)
+        assert(f.char().inventoryFreshness.bank == false and f.addon.inventoryBankPending)
+        local fresh = InventoryFixture()
+        fresh.event("BANKFRAME_OPENED")
+        fresh.event("BANKFRAME_CLOSED")
+        fresh.clock = fresh.clock + 1
+        fresh.event(event, 0)
+        assert(fresh.char().inventoryFreshness.bank == false)
+        assert(fresh.ForeverAltsDB.bankFreshnessTrace["Test Bear"][1].reason == event .. ": bank closed")
+    end)
+end
+
 for _, isReload in ipairs({ false, true }) do
     Test((isReload and "reload" or "login") .. " bank initialization does not taint fresh or stale snapshots", function()
         for _, fresh in ipairs({ true, false }) do

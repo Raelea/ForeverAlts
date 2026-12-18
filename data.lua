@@ -2373,6 +2373,7 @@ function ForeverAlts:CollectCharacterInventory(char, scanBank)
         char.bankScanned = true
         char.bankLastScan = time()
     end
+    return bankOK == true
 end
 
 function ForeverAlts:ScanCurrentInventory(scanBank)
@@ -2388,9 +2389,8 @@ function ForeverAlts:ScanCurrentInventory(scanBank)
     local char = ForeverAltsDB.characters[curKey]
     if not char then return end
 
-    self:CollectCharacterInventory(char, scanBank)
-    local scanBankMetadata = scanBank ~= false and self.isBankOpen == true and not self.inventoryBankPending
-    char.bags = self:CollectBagMetadata(char.bags, scanBankMetadata)
+    local bankOK = self:CollectCharacterInventory(char, scanBank)
+    char.bags = self:CollectBagMetadata(char.bags, bankOK == true)
 
     if cachedCurrentChar and cachedCurrentChar ~= char then
         cachedCurrentChar.inventory = char.inventory
@@ -2530,8 +2530,8 @@ function ForeverAlts:RecordCollectionError(charKey, collector, err)
     end
 end
 
-local function CollectCharacterField(self, charKey, collector, previous)
-    local ok, value = pcall(self[collector], self, previous)
+local function CollectCharacterField(self, charKey, collector, previous, ...)
+    local ok, value = pcall(self[collector], self, previous, ...)
     if ok and type(value) == "table" then return value end
     self:RecordCollectionError(charKey, collector, ok and "Collector did not return a table" or value)
     return type(previous) == "table" and previous or {}
@@ -2836,8 +2836,8 @@ function ForeverAlts:CollectCurrentCharacter(isLogout, force, reason)
         charData.lockouts = CollectCharacterField(self, charKey, "CollectLockouts", charData.lockouts)
         charData.watchlistCounts = CollectCharacterField(self, charKey, "CollectWatchlistCounts", charData.watchlistCounts)
         if not self.inventoryScanPending then
-            self:CollectCharacterInventory(charData)
-            charData.bags = CollectCharacterField(self, charKey, "CollectBagMetadata", charData.bags)
+            local bankOK = self:CollectCharacterInventory(charData)
+            charData.bags = CollectCharacterField(self, charKey, "CollectBagMetadata", charData.bags, bankOK == true)
         end
         charData.dungeonQuests = CollectCharacterField(self, charKey, "CollectDungeonQuests", charData.dungeonQuests)
         charData.activeQuests = CollectCharacterField(self, charKey, "CollectActiveDungeonQuests", charData.activeQuests)
