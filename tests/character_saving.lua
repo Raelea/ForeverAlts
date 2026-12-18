@@ -350,6 +350,31 @@ Test("pending bank transfer on close preserves bank and marks it uncertain", fun
     assert(f.char().inventory[12037].bank == 6 and f.char().inventoryFreshness.bank == true)
 end)
 
+Test("quick bank visit without changes preserves freshness and skips stale callback", function()
+    local f = InventoryFixture()
+    local bankReads = 0
+    local getSlots = f.addon.GetNumContainerSlots
+    f.addon.GetNumContainerSlots = function(self, id)
+        if id == -1 then bankReads = bankReads + 1 end
+        return getSlots(self, id)
+    end
+    f.event("BANKFRAME_OPENED")
+    assert(f.char().inventoryFreshness.bank == true)
+    f.event("BANKFRAME_CLOSED")
+    for _, timer in ipairs(f.timers) do timer() end
+    assert(bankReads == 0 and f.char().inventory[12037].bank == 5)
+    assert(f.char().inventoryFreshness.bank == true)
+end)
+
+Test("quick bank visit does not clear existing uncertainty", function()
+    local f = InventoryFixture()
+    f.char().inventoryFreshness.bank = false
+    f.event("BANKFRAME_OPENED")
+    f.event("BANKFRAME_CLOSED")
+    for _, timer in ipairs(f.timers) do timer() end
+    assert(f.char().inventory[12037].bank == 5 and f.char().inventoryFreshness.bank == false)
+end)
+
 Test("old callback cannot execute during a new bank session", function()
     local f = InventoryFixture()
     f.event("BANKFRAME_OPENED")
@@ -358,7 +383,7 @@ Test("old callback cannot execute during a new bank session", function()
     f.event("BANKFRAME_OPENED")
     f.timers[1]()
     f.timers[2]()
-    assert(f.char().inventory[12037].bank == 5 and f.char().inventoryFreshness.bank == false)
+    assert(f.char().inventory[12037].bank == 5 and f.char().inventoryFreshness.bank == true)
     f.timers[3]()
     assert(f.char().inventory[12037].bank == 6 and f.char().inventoryFreshness.bank == true)
 end)

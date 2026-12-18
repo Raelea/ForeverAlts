@@ -9535,9 +9535,9 @@ function ForeverAlts:AddInventoryInfoToTooltip(tooltip, itemID)
         local didAdd = false
 
         if showCounts then
-            local totalCount, breakdown, _, uncertain = self:GetItemInventorySummary(itemID)
+            local totalCount, breakdown = self:GetItemInventorySummary(itemID)
             if totalCount > 0 and breakdown and #breakdown > 0 then
-                tooltip:AddDoubleLine("|cff00ff66[ForeverAlts] Alts with Item:|r", string.format("|cffffffffTotal: %d%s|r", totalCount, uncertain and "*" or ""))
+                tooltip:AddDoubleLine("|cff00ff66[ForeverAlts] Alts with Item:|r", string.format("|cffffffffTotal: %d|r", totalCount))
                 for _, entry in ipairs(breakdown) do
                     local _, _, _, colorHex = self:GetClassColor(entry.classFile)
                     colorHex = colorHex or "ffffff"
@@ -9558,19 +9558,15 @@ function ForeverAlts:AddInventoryInfoToTooltip(tooltip, itemID)
                     end
 
                     if entry.bagUncertain and entry.bankUncertain then
-                        countDetail = countDetail .. " [Bags/Bank ?]"
+                        countDetail = countDetail .. " [Bags/Bank may be outdated]"
                     elseif entry.bagUncertain then
-                        countDetail = countDetail .. " [Bags ?]"
+                        countDetail = countDetail .. " [Bags may be outdated]"
                     elseif entry.bankUncertain then
-                        countDetail = countDetail .. " [Bank ?]"
+                        countDetail = countDetail .. " [Bank may be outdated]"
                     end
 
                     tooltip:AddDoubleLine("  " .. nameStr, string.format("|cffffd700%s|r", countDetail))
                 end
-                didAdd = true
-            end
-            if uncertain and totalCount > 0 then
-                tooltip:AddDoubleLine("|cffffcc00[ForeverAlts] Counts may be outdated.|r", "|cffffcc00Log in / visit bank to refresh.|r")
                 didAdd = true
             end
         end

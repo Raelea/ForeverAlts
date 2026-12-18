@@ -2028,8 +2028,8 @@ function ForeverAlts:RunSelfTest()
         local firstLineCount = #mockTooltip.lines
         self:AddInventoryInfoToTooltip(mockTooltip, 14047)
         Assert(#mockTooltip.lines == firstLineCount, "AddInventoryInfoToTooltip: prevents duplicate lines on re-entry")
-        Assert(mockTooltip.lines[firstLineCount].left:find("outdated") ~= nil,
-            "AddInventoryInfoToTooltip: legacy snapshots warn that counts may be outdated")
+        Assert(firstLineCount == 4,
+            "AddInventoryInfoToTooltip: legacy snapshots without a recorded failure do not warn")
 
         local noItemTip = { lines = {}, AddDoubleLine = function(tip, left, right)
             table.insert(tip.lines, { left = left, right = right })
@@ -2044,8 +2044,35 @@ function ForeverAlts:RunSelfTest()
         local _, _, _, fresh = self:GetItemInventorySummary(14047)
         Assert(fresh == false, "GetItemInventorySummary: refreshed snapshots have a reliable total")
         testInvDB.characters["CharB-Realm1"].inventoryFreshness.bank = false
+        testInvDB.characters["CharA-Realm1"].inventoryFreshness = nil
         local _, _, _, uncertainTotal = self:GetItemInventorySummary(2447)
-        Assert(uncertainTotal == true, "GetItemInventorySummary: missing item on uncertain alt marks total uncertain")
+        Assert(uncertainTotal == false, "GetItemInventorySummary: legacy owner and unrelated uncertain alt do not taint total")
+        local _, uncertainBreakdown, _, affectedTotal = self:GetItemInventorySummary(14047)
+        Assert(affectedTotal == true, "GetItemInventorySummary: affected owner marks total uncertain")
+        local affectedEntry
+        for _, entry in ipairs(uncertainBreakdown) do
+            if entry.name == "CharB" then affectedEntry = entry end
+        end
+        Assert(affectedEntry and affectedEntry.bankUncertain and not affectedEntry.bagUncertain,
+            "GetItemInventorySummary: only the affected location is marked")
+        local affectedTip = { lines = {}, AddDoubleLine = function(tip, left, right)
+            table.insert(tip.lines, { left = left, right = right })
+        end }
+        self:AddInventoryInfoToTooltip(affectedTip, 14047)
+        local ownerWarned, otherWarned = false, false
+        for _, line in ipairs(affectedTip.lines) do
+            if line.right:find("outdated", 1, true) then
+                if line.left:find("CharB", 1, true) then ownerWarned = true else otherWarned = true end
+            end
+        end
+        Assert(#affectedTip.lines == 4 and ownerWarned and not otherWarned,
+            "AddInventoryInfoToTooltip: attributes warning only to the affected owner")
+        local unrelatedTip = { lines = {}, AddDoubleLine = function(tip, left, right)
+            table.insert(tip.lines, { left = left, right = right })
+        end }
+        self:AddInventoryInfoToTooltip(unrelatedTip, 2447)
+        Assert(#unrelatedTip.lines == 2 and not unrelatedTip.lines[1].right:find("*", 1, true),
+            "AddInventoryInfoToTooltip: unaffected owner is not tainted by another character")
 
         -- 17f. Settings toggle showInventoryTooltips = false disables tooltip lines
         ForeverAltsDB.settings.showInventoryTooltips = false

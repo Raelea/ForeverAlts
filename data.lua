@@ -2394,15 +2394,15 @@ function ForeverAlts:GetItemInventorySummary(targetItem)
 
     for _, c in ipairs(chars) do
         local freshness = type(c.inventoryFreshness) == "table" and c.inventoryFreshness or nil
-        local bagUncertain = not freshness or freshness.bags ~= true
-        local bankUncertain = not freshness or freshness.bank ~= true
-        if type(c.inventory) == "table" and (bagUncertain or bankUncertain) then uncertain = true end
+        local bagUncertain = freshness and freshness.bags == false or false
+        local bankUncertain = freshness and freshness.bank == false or false
         if c.inventory and c.inventory[itemID] then
             local inv = c.inventory[itemID]
             local b = inv.bag or 0
             local k = inv.bank or 0
             local sum = b + k
             if sum > 0 then
+                if bagUncertain or bankUncertain then uncertain = true end
                 totalCount = totalCount + sum
                 table.insert(breakdown, {
                     char = c,

@@ -467,13 +467,11 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
     elseif event == "BANKFRAME_OPENED" then
         InvalidateInventoryTimer()
         ForeverAlts.isBankOpen = true
-        ForeverAlts:MarkInventoryUncertain(false, true)
         ForeverAlts:ScheduleInventoryScan(true)
         ForeverAlts:UpdateWatchCounts()
         ForeverAlts:RequestRender()
 
     elseif event == "BANKFRAME_CLOSED" then
-        if pendingBankScan then ForeverAlts:MarkInventoryUncertain(false, true) end
         InvalidateInventoryTimer()
         lastBankCloseTime = GetTime and GetTime()
         ForeverAlts.isBankOpen = false
