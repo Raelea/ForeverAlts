@@ -350,16 +350,16 @@ for _, isReload in ipairs({ false, true }) do
     end)
 end
 
-Test("bank event after login initialization still marks the bank uncertain", function()
+Test("closed-bank events after login do not taint the bank", function()
     local f = InventoryFixture()
     BeginInventorySession(f, false)
-    f.clock = f.clock + 2
+    f.clock = f.clock + 2.1
     f.event("PLAYERBANKSLOTS_CHANGED", 1)
-    assert(f.char().inventoryFreshness.bank == false)
-    assert(f.ForeverAltsDB.bankFreshnessTrace["Test Bear"][1].reason == "PLAYERBANKSLOTS_CHANGED: bank closed")
+    assert(f.char().inventoryFreshness.bank == true and f.char().inventory[12037].bank == 5)
+    assert(not f.ForeverAltsDB.bankFreshnessTrace)
 end)
 
-Test("opening the bank ends the login event filter immediately", function()
+Test("bank events while open still mark the bank uncertain", function()
     local f = InventoryFixture()
     BeginInventorySession(f, false)
     f.event("BANKFRAME_OPENED")
@@ -394,10 +394,10 @@ for _, instanceType in ipairs({ "none", "party" }) do
             f.event("PLAYERBANKSLOTS_CHANGED", 1)
             assert(f.char().inventoryFreshness.bank == fresh and f.char().inventory[12037].bank == 5)
             assert(not f.ForeverAltsDB.bankFreshnessTrace)
-            f.clock = f.clock + 2
+            f.clock = f.clock + 3
             f.event("PLAYERBANKSLOTS_CHANGED", 2)
-            assert(f.char().inventoryFreshness.bank == false)
-            assert(f.ForeverAltsDB.bankFreshnessTrace["Test Bear"][1].context.slot == 2)
+            assert(f.char().inventoryFreshness.bank == fresh)
+            assert(not f.ForeverAltsDB.bankFreshnessTrace)
         end
     end)
 end
@@ -412,6 +412,38 @@ Test("world entry immediately after a bank close retains bank-change warnings", 
     f.event("PLAYERBANKSLOTS_CHANGED", 1)
     assert(f.char().inventoryFreshness.bank == false)
     assert(f.ForeverAltsDB.bankFreshnessTrace["Test Bear"][1].context.worldEvent == "PLAYER_ENTERING_WORLD")
+end)
+
+for _, delay in ipairs({ 1.999, 2, 2.001 }) do
+    Test("closed-bank event " .. delay .. " seconds after close uses the two-second window", function()
+        local f = InventoryFixture()
+        f.event("BANKFRAME_OPENED")
+        f.event("BANKFRAME_CLOSED")
+        local timers = #f.timers
+        f.clock = f.clock + delay
+        f.event("PLAYERBANKSLOTS_CHANGED", 7)
+        assert(f.char().inventoryFreshness.bank == (delay > 2))
+        assert(f.char().inventory[12037].bank == 5 and #f.timers == timers)
+        local history = f.ForeverAltsDB.bankFreshnessTrace and f.ForeverAltsDB.bankFreshnessTrace["Test Bear"]
+        if delay <= 2 then
+            assert(history and history[1].context.slot == 7)
+        else
+            assert(not history)
+        end
+    end)
+end
+
+Test("the most recent bank close starts the late-event window", function()
+    local f = InventoryFixture()
+    f.event("BANKFRAME_OPENED")
+    f.event("BANKFRAME_CLOSED")
+    f.clock = 105
+    f.event("BANKFRAME_OPENED")
+    f.event("BANKFRAME_CLOSED")
+    f.clock = 106
+    f.event("PLAYERBANKSLOTS_CHANGED", 7)
+    assert(f.char().inventoryFreshness.bank == false)
+    assert(f.ForeverAltsDB.bankFreshnessTrace["Test Bear"][1].context.sinceBankClose == 1)
 end)
 
 Test("bank staleness records event and pending close, but not recovery", function()
@@ -433,24 +465,26 @@ end)
 
 Test("bank staleness history retains only the latest two causes", function()
     local f = InventoryFixture()
+    f.event("BANKFRAME_OPENED")
+    f.event("BANKFRAME_CLOSED")
     for i = 1, 3 do
-        f.char().inventoryFreshness.bank = true
-        f.clock = 100 + i
+        f.clock = 100 + i * 0.5
         f.event("PLAYERBANKSLOTS_CHANGED", i)
     end
     local history = f.ForeverAltsDB.bankFreshnessTrace["Test Bear"]
-    assert(#history == 2 and history[1].timestamp == 100102 and history[2].timestamp == 100103)
+    assert(#history == 2 and history[1].context.slot == 2 and history[2].context.slot == 3)
     assert(history[2].reason == "PLAYERBANKSLOTS_CHANGED: bank closed")
     assert(history[2].bankOpen == nil and history[2].bankPending == nil)
 end)
 
 Test("quick visit to an already stale bank does not add a cause", function()
     local f = InventoryFixture()
-    f.event("PLAYERBANKSLOTS_CHANGED", 1)
+    f.char().inventoryFreshness.bank = false
+    f.addon:RecordBankStale("previous bank issue")
     local history = f.ForeverAltsDB.bankFreshnessTrace["Test Bear"]
     f.event("BANKFRAME_OPENED")
     f.event("BANKFRAME_CLOSED")
-    assert(#history == 1 and history[1].reason == "PLAYERBANKSLOTS_CHANGED: bank closed")
+    assert(#history == 1 and history[1].reason == "previous bank issue")
 end)
 
 Test("closed-bank events record slot, location and timing even while already stale", function()
@@ -460,26 +494,28 @@ Test("closed-bank events record slot, location and timing even while already sta
     f.event("BANKFRAME_OPENED")
     f.timers[1]()
     f.event("BANKFRAME_CLOSED")
-    f.clock = 200
+    f.clock = 100.25
     f.event("PLAYER_LEAVING_WORLD")
-    f.clock = 205
+    f.clock = 101
     f.event("PLAYERBANKSLOTS_CHANGED", 37)
     local history = f.ForeverAltsDB.bankFreshnessTrace["Test Bear"]
     local c = history[1].context
     assert(c.slot == 37 and c.zone == "Shadowfang Keep" and c.instanceType == "party")
-    assert(c.sinceBankClose == 105 and c.worldEvent == "PLAYER_LEAVING_WORLD" and c.sinceWorldEvent == 5)
-    f.clock = 206
+    assert(c.sinceBankClose == 1 and c.worldEvent == "PLAYER_LEAVING_WORLD" and c.sinceWorldEvent == 0.75)
+    f.clock = 101.5
     f.event("PLAYERBANKSLOTS_CHANGED", 38)
     assert(#history == 2 and history[2].context.slot == 38)
     assert(f.char().inventoryFreshness.bank == false and f.char().inventory[12037].bank == 5)
 end)
 
-Test("bank event context leaves unseen session events unknown", function()
+Test("bank event context leaves unseen world events unknown", function()
     local f = InventoryFixture()
+    f.event("BANKFRAME_OPENED")
+    f.event("BANKFRAME_CLOSED")
     f.event("PLAYERBANKSLOTS_CHANGED", 4)
     local c = f.ForeverAltsDB.bankFreshnessTrace["Test Bear"][1].context
     assert(c.slot == 4 and c.zone == "Duskwood")
-    assert(c.sinceBankClose == nil and c.worldEvent == nil and c.sinceWorldEvent == nil)
+    assert(c.sinceBankClose == 0 and c.worldEvent == nil and c.sinceWorldEvent == nil)
 end)
 
 Test("bank scan failure records the underlying cause", function()
@@ -506,6 +542,8 @@ end)
 
 Test("diagnostics display the selected character's bank staleness history", function()
     local f = InventoryFixture()
+    f.event("BANKFRAME_OPENED")
+    f.event("BANKFRAME_CLOSED")
     f.event("PLAYERBANKSLOTS_CHANGED", 1)
     local lines = {}
     f.addon.Print = function(_, message) table.insert(lines, message) end
@@ -515,7 +553,7 @@ Test("diagnostics display the selected character's bank staleness history", func
     assert(output:find("PLAYERBANKSLOTS_CHANGED: bank closed", 1, true))
     assert(output:find(f.date("%Y-%m-%d %H:%M:%S", 100100), 1, true))
     assert(output:find("slot=1 zone=Duskwood", 1, true))
-    assert(output:find("since bank close=unknown this session", 1, true))
+    assert(output:find("since bank close=0.0s", 1, true))
 end)
 
 Test("reagent bag and bank use distinct Forever container IDs", function()
@@ -658,8 +696,11 @@ end)
 
 Test("bank event while closed cannot initiate a bank read", function()
     local f = InventoryFixture()
+    f.event("BANKFRAME_OPENED")
+    f.event("BANKFRAME_CLOSED")
+    local timers = #f.timers
     f.event("PLAYERBANKSLOTS_CHANGED", 1)
-    assert(f.char().inventoryFreshness.bank == false and #f.timers == 0)
+    assert(f.char().inventoryFreshness.bank == false and #f.timers == timers)
     f.addon:ScanCurrentInventory(true)
     assert(f.char().inventory[12037].bank == 5 and f.char().inventoryFreshness.bank == false)
 end)
