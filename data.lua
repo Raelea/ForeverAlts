@@ -2294,9 +2294,10 @@ function ForeverAlts:CollectInventory(existingInventory, forceScanBank)
     end)
     local newBank = nil
     local bankOK = false
+    local bankError
     if requestedBank and self.isBankOpen == true then
         newBank = {}
-        bankOK = pcall(function()
+        bankOK, bankError = pcall(function()
             local bankIDs, tabsValid = self:GetCharacterBankContainerIDs()
             if not tabsValid then error("Bank containers are unavailable") end
             for _, bag in ipairs(bankIDs) do
@@ -2319,21 +2320,41 @@ function ForeverAlts:CollectInventory(existingInventory, forceScanBank)
             inventory[id] = { bag = (b > 0) and b or nil, bank = (k > 0) and k or nil }
         end
     end
-    return inventory, bankOK, bagOK, requestedBank
+    return inventory, bankOK, bagOK, requestedBank, bankError
 end
 
-function ForeverAlts:MarkInventoryUncertain(bags, bank)
+function ForeverAlts:RecordBankStale(reason, context)
+    local key = self.curPlayerKey
+    if not key or not ForeverAltsDB then return end
+    ForeverAltsDB.bankFreshnessTrace = ForeverAltsDB.bankFreshnessTrace or {}
+    local history = ForeverAltsDB.bankFreshnessTrace[key] or {}
+    ForeverAltsDB.bankFreshnessTrace[key] = history
+    history[#history + 1] = { timestamp = time(), reason = reason, context = context }
+    while #history > 2 do table.remove(history, 1) end
+end
+
+function ForeverAlts:MarkInventoryUncertain(bags, bank, reason, context, recordWhileStale)
     local char = ForeverAltsDB and ForeverAltsDB.characters and ForeverAltsDB.characters[self.curPlayerKey]
     if not char then return end
     if type(char.inventoryFreshness) ~= "table" then char.inventoryFreshness = {} end
     if bags then char.inventoryFreshness.bags = false end
-    if bank then char.inventoryFreshness.bank = false end
+    if bank then
+        if char.inventoryFreshness.bank ~= false or recordWhileStale then
+            self:RecordBankStale(reason or "uncertain", context)
+        end
+        char.inventoryFreshness.bank = false
+    end
 end
 
 function ForeverAlts:CollectCharacterInventory(char, scanBank)
-    local ok, inv, bankOK, bagOK, requestedBank = pcall(self.CollectInventory, self, char.inventory, scanBank)
+    local ok, inv, bankOK, bagOK, requestedBank, bankError = pcall(self.CollectInventory, self, char.inventory, scanBank)
     if not ok or type(inv) ~= "table" then
-        self:MarkInventoryUncertain(true, scanBank ~= false and self.isBankOpen == true)
+        local bankUncertain = scanBank ~= false and self.isBankOpen == true
+        local reason = "Inventory collector failed: " .. (ok and "Collector did not return a table" or tostring(inv))
+        if bankUncertain and char.inventoryFreshness and char.inventoryFreshness.bank == false then
+            self:RecordBankStale(reason)
+        end
+        self:MarkInventoryUncertain(true, bankUncertain, reason)
         if self.RecordCollectionError then
             self:RecordCollectionError(self.curPlayerKey, "CollectInventory", ok and "Collector did not return a table" or inv)
         end
@@ -2342,7 +2363,12 @@ function ForeverAlts:CollectCharacterInventory(char, scanBank)
     char.inventory = inv
     if type(char.inventoryFreshness) ~= "table" then char.inventoryFreshness = {} end
     if bagOK ~= nil then char.inventoryFreshness.bags = bagOK == true end
-    if requestedBank then char.inventoryFreshness.bank = bankOK == true end
+    if requestedBank then
+        if not bankOK then
+            self:RecordBankStale("Bank scan failed: " .. (bankError and tostring(bankError) or "Bank was closed"))
+        end
+        char.inventoryFreshness.bank = bankOK == true
+    end
     if bankOK then
         char.bankScanned = true
         char.bankLastScan = time()
@@ -2537,6 +2563,26 @@ function ForeverAlts:PrintCollectionDiagnostics(query)
     if query and query ~= "" then
         local _, key = self:FindCharacter(query)
         traceKey = key or query
+    end
+    local bankHistory = ForeverAltsDB.bankFreshnessTrace and ForeverAltsDB.bankFreshnessTrace[traceKey]
+    self:Print("--- Recent bank staleness: " .. tostring(traceKey) .. " ---")
+    if bankHistory and #bankHistory > 0 then
+        for _, entry in ipairs(bankHistory) do
+            self:Print(string.format("%s: %s", date("%Y-%m-%d %H:%M:%S", entry.timestamp), entry.reason))
+            local c = entry.context
+            if c then
+                local function elapsed(value)
+                    return type(value) == "number" and string.format("%.1fs", value) or "unknown this session"
+                end
+                self:Print(string.format("  slot=%s zone=%s instance=%s; since bank close=%s",
+                    tostring(c.slot or "unknown"), tostring(c.zone or "unknown"),
+                    tostring(c.instanceType or "unknown"), elapsed(c.sinceBankClose)))
+                self:Print(string.format("  world event=%s; elapsed=%s",
+                    tostring(c.worldEvent or "unknown"), elapsed(c.sinceWorldEvent)))
+            end
+        end
+    else
+        self:Print("No bank staleness events recorded.")
     end
     local trace = ForeverAltsDB.characterTrace and ForeverAltsDB.characterTrace[traceKey]
     if not trace or #trace == 0 then

@@ -102,6 +102,7 @@ globals = {
     "GetMaxPlayerLevel",
     "IsResting",
     "GetZoneText",
+    "IsInInstance",
     "GetSubZoneText",
     "GetUnitName",
     "GetUnitSecondaryName",

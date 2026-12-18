@@ -202,8 +202,24 @@ end
 local invScanTimer = nil
 local pendingBankScan = false
 local mailAutoFillTimerPending = false
+local bankChangedDuringVisit = false
 local inventoryTimerGeneration = 0
 local lastBankCloseTime = nil
+local lastWorldEvent, lastWorldEventTime
+
+local function BankEventContext(slot)
+    local now = GetTime and GetTime()
+    local _, instanceType
+    if IsInInstance then _, instanceType = IsInInstance() end
+    return {
+        slot = slot,
+        zone = GetZoneText and GetZoneText() or nil,
+        instanceType = instanceType,
+        sinceBankClose = now and lastBankCloseTime and now - lastBankCloseTime or nil,
+        worldEvent = lastWorldEvent,
+        sinceWorldEvent = now and lastWorldEventTime and now - lastWorldEventTime or nil,
+    }
+end
 
 local function InvalidateInventoryTimer()
     inventoryTimerGeneration = inventoryTimerGeneration + 1
@@ -270,6 +286,9 @@ function ForeverAlts:ScheduleQuestLogUpdate()
 end
 
 eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
+    if event == "PLAYER_LEAVING_WORLD" or event == "PLAYER_ENTERING_WORLD" then
+        lastWorldEvent, lastWorldEventTime = event, GetTime and GetTime()
+    end
     ForeverAlts:TraceCharacterEvent(event, arg1)
     if event == "ADDON_LOADED" then
         local loaded = (arg1 or ""):lower()
@@ -405,7 +424,9 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
         local now = GetTime and GetTime()
         local recentlyClosed = now and lastBankCloseTime and now - lastBankCloseTime < 1
         if ForeverAlts.isBankOpen or recentlyClosed or pendingBankScan then
-            ForeverAlts:MarkInventoryUncertain(false, true)
+            local reason = ForeverAlts.isBankOpen and "bank open"
+                or (recentlyClosed and "bank closed within one second" or "bank scan pending")
+            ForeverAlts:MarkInventoryUncertain(false, true, "PLAYER_LOGOUT: " .. reason)
         end
         -- Final snapshot before logout: preserve cached resting state if client strips world flags
         if IsResting and IsResting() then
@@ -466,12 +487,18 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
 
     elseif event == "BANKFRAME_OPENED" then
         InvalidateInventoryTimer()
+        bankChangedDuringVisit = false
         ForeverAlts.isBankOpen = true
         ForeverAlts:ScheduleInventoryScan(true)
         ForeverAlts:UpdateWatchCounts()
         ForeverAlts:RequestRender()
 
     elseif event == "BANKFRAME_CLOSED" then
+        local char = ForeverAltsDB and ForeverAltsDB.characters and ForeverAltsDB.characters[ForeverAlts.curPlayerKey]
+        if bankChangedDuringVisit and pendingBankScan and char and char.inventoryFreshness
+            and char.inventoryFreshness.bank == false then
+            ForeverAlts:RecordBankStale("BANKFRAME_CLOSED: pending bank scan cancelled")
+        end
         InvalidateInventoryTimer()
         lastBankCloseTime = GetTime and GetTime()
         ForeverAlts.isBankOpen = false
@@ -479,13 +506,25 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
         ForeverAlts:UpdateWatchCounts()
         ForeverAlts:RequestRender()
 
-    elseif event == "PLAYERBANKSLOTS_CHANGED" or event == "PLAYERBANKBAGSLOTS_CHANGED" or event == "BANK_TABS_CHANGED" then
-        ForeverAlts:MarkInventoryUncertain(false, true)
+    elseif event == "PLAYERBANKSLOTS_CHANGED" then
+        if ForeverAlts.isBankOpen == true then bankChangedDuringVisit = true end
+        ForeverAlts:MarkInventoryUncertain(false, true,
+            "PLAYERBANKSLOTS_CHANGED: bank " .. (ForeverAlts.isBankOpen and "open" or "closed"),
+            BankEventContext(arg1), ForeverAlts.isBankOpen ~= true)
         if ForeverAlts.isBankOpen == true then ForeverAlts:ScheduleInventoryScan(true) end
         ForeverAlts:RequestRender()
 
+    elseif event == "PLAYERBANKBAGSLOTS_CHANGED" or event == "BANK_TABS_CHANGED" then
+        if ForeverAlts.isBankOpen == true then
+            bankChangedDuringVisit = true
+            ForeverAlts:MarkInventoryUncertain(false, true, event .. ": bank open")
+            ForeverAlts:ScheduleInventoryScan(true)
+        end
+        ForeverAlts:RequestRender()
+
     elseif event == "BAG_UPDATE_DELAYED" or event == "BAG_UPDATE" or event == "PLAYER_EQUIPMENT_CHANGED" then
-        ForeverAlts:MarkInventoryUncertain(true, ForeverAlts.isBankOpen == true)
+        if ForeverAlts.isBankOpen == true then bankChangedDuringVisit = true end
+        ForeverAlts:MarkInventoryUncertain(true, ForeverAlts.isBankOpen == true, event .. ": bank open")
         ForeverAlts:ScheduleInventoryScan(ForeverAlts.isBankOpen == true)
         if ForeverAlts.UpdateBagSortButtonAnchor and not (InCombatLockdown and InCombatLockdown()) then
             ForeverAlts:UpdateBagSortButtonAnchor()

@@ -330,6 +330,110 @@ local function InventoryFixture()
     return f
 end
 
+Test("bank staleness records event and pending close, but not recovery", function()
+    local f = InventoryFixture()
+    f.event("BANKFRAME_OPENED")
+    f.timers[1]()
+    f.clock = 101
+    f.event("PLAYERBANKSLOTS_CHANGED", 1)
+    f.clock = 102
+    f.event("BANKFRAME_CLOSED")
+    local history = f.ForeverAltsDB.bankFreshnessTrace["Test Bear"]
+    assert(#history == 2)
+    assert(history[1].timestamp == 100101 and history[1].reason == "PLAYERBANKSLOTS_CHANGED: bank open")
+    assert(history[2].timestamp == 100102 and history[2].reason == "BANKFRAME_CLOSED: pending bank scan cancelled")
+    f.event("BANKFRAME_OPENED")
+    f.timers[#f.timers]()
+    assert(f.char().inventoryFreshness.bank == true and #history == 2)
+end)
+
+Test("bank staleness history retains only the latest two causes", function()
+    local f = InventoryFixture()
+    for i = 1, 3 do
+        f.char().inventoryFreshness.bank = true
+        f.clock = 100 + i
+        f.event("PLAYERBANKSLOTS_CHANGED", i)
+    end
+    local history = f.ForeverAltsDB.bankFreshnessTrace["Test Bear"]
+    assert(#history == 2 and history[1].timestamp == 100102 and history[2].timestamp == 100103)
+    assert(history[2].reason == "PLAYERBANKSLOTS_CHANGED: bank closed")
+    assert(history[2].bankOpen == nil and history[2].bankPending == nil)
+end)
+
+Test("quick visit to an already stale bank does not add a cause", function()
+    local f = InventoryFixture()
+    f.event("PLAYERBANKSLOTS_CHANGED", 1)
+    local history = f.ForeverAltsDB.bankFreshnessTrace["Test Bear"]
+    f.event("BANKFRAME_OPENED")
+    f.event("BANKFRAME_CLOSED")
+    assert(#history == 1 and history[1].reason == "PLAYERBANKSLOTS_CHANGED: bank closed")
+end)
+
+Test("closed-bank events record slot, location and timing even while already stale", function()
+    local f = InventoryFixture()
+    f.IsInInstance = function() return true, "party" end
+    f.GetZoneText = function() return "Shadowfang Keep" end
+    f.event("BANKFRAME_OPENED")
+    f.timers[1]()
+    f.event("BANKFRAME_CLOSED")
+    f.clock = 200
+    f.event("PLAYER_LEAVING_WORLD")
+    f.clock = 205
+    f.event("PLAYERBANKSLOTS_CHANGED", 37)
+    local history = f.ForeverAltsDB.bankFreshnessTrace["Test Bear"]
+    local c = history[1].context
+    assert(c.slot == 37 and c.zone == "Shadowfang Keep" and c.instanceType == "party")
+    assert(c.sinceBankClose == 105 and c.worldEvent == "PLAYER_LEAVING_WORLD" and c.sinceWorldEvent == 5)
+    f.clock = 206
+    f.event("PLAYERBANKSLOTS_CHANGED", 38)
+    assert(#history == 2 and history[2].context.slot == 38)
+    assert(f.char().inventoryFreshness.bank == false and f.char().inventory[12037].bank == 5)
+end)
+
+Test("bank event context leaves unseen session events unknown", function()
+    local f = InventoryFixture()
+    f.event("PLAYERBANKSLOTS_CHANGED", 4)
+    local c = f.ForeverAltsDB.bankFreshnessTrace["Test Bear"][1].context
+    assert(c.slot == 4 and c.zone == "Duskwood")
+    assert(c.sinceBankClose == nil and c.worldEvent == nil and c.sinceWorldEvent == nil)
+end)
+
+Test("bank scan failure records the underlying cause", function()
+    local f = InventoryFixture()
+    f.addon.isBankOpen = true
+    f.C_Bank.FetchPurchasedBankTabIDs = function() error("injected bank API failure") end
+    f.addon:ScanCurrentInventory(true)
+    local history = f.ForeverAltsDB.bankFreshnessTrace["Test Bear"]
+    assert(#history == 1 and history[1].reason:find("injected bank API failure", 1, true))
+    assert(f.char().inventoryFreshness.bank == false and f.char().inventory[12037].bank == 5)
+end)
+
+Test("logout staleness records why and survives a new character snapshot", function()
+    local f = InventoryFixture()
+    f.event("BANKFRAME_OPENED")
+    f.timers[1]()
+    f.event("BANKFRAME_CLOSED")
+    f.event("PLAYER_LOGOUT")
+    local history = f.ForeverAltsDB.bankFreshnessTrace["Test Bear"]
+    assert(#history == 1 and history[1].reason == "PLAYER_LOGOUT: bank closed within one second")
+    f.addon:CollectCurrentCharacter(false, true)
+    assert(f.ForeverAltsDB.bankFreshnessTrace["Test Bear"] == history)
+end)
+
+Test("diagnostics display the selected character's bank staleness history", function()
+    local f = InventoryFixture()
+    f.event("PLAYERBANKSLOTS_CHANGED", 1)
+    local lines = {}
+    f.addon.Print = function(_, message) table.insert(lines, message) end
+    f.addon:PrintCollectionDiagnostics("Test")
+    local output = table.concat(lines, "\n")
+    assert(output:find("Recent bank staleness: Test Bear", 1, true))
+    assert(output:find("PLAYERBANKSLOTS_CHANGED: bank closed", 1, true))
+    assert(output:find(f.date("%Y-%m-%d %H:%M:%S", 100100), 1, true))
+    assert(output:find("slot=1 zone=Duskwood", 1, true))
+    assert(output:find("since bank close=unknown this session", 1, true))
+end)
+
 Test("reagent bag and bank use distinct Forever container IDs", function()
     local f = InventoryFixture()
     f.addon.isBankOpen = true
